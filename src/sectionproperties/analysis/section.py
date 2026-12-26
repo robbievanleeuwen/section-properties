@@ -2693,24 +2693,27 @@ class Section:
         self,
         e_ref: float | pre.Material = 1.0,
     ) -> float:
-        """Returns the modulus-weighted cross-section St Venant torsion constant.
+        """Returns the elastic modulus weighted Saint-Venant torsion constant.
 
-        This is a composite only property, as such this can only be returned if material
-        properties have been applied to the cross-section.
+        For a composite section, the default result is ``EJ``. Supplying ``e_ref``
+        divides this result by the reference elastic modulus without changing the
+        warping function.
 
-        This value can be transformed by providing a reference elastic modulus or a
-        material property.
+        Note:
+            If materials have different Poisson's ratios, converting ``EJ`` to
+            torsional rigidity ``GJ`` using the effective moduli is generally an
+            approximation. See :ref:`composite torsion <label-composite-torsion>`.
 
         Args:
-            e_ref: Reference elastic modulus or material property by which to transform
-                the results. Defaults to ``1.0``.
+            e_ref: Reference elastic modulus or material. Defaults to ``1.0``.
 
         Returns:
-            Modulus weighted St. Venant torsion constant
+            Elastic modulus weighted torsion constant divided by the reference
+            elastic modulus.
 
         Raises:
             RuntimeError: If material properties have *not* been applied
-            RuntimeError: If a warping analysis has not been performed
+            RuntimeError: If neither a frame nor a warping analysis has been performed
         """
         if not self.is_composite():
             msg = "Attempting to get a composite only property for a geometric analysis"
