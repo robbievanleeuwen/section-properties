@@ -14,6 +14,58 @@ Here is a list of important resources for contributors:
 -  `Issue Tracker <https://github.com/robbievanleeuwen/section-properties/issues>`__
 -  :doc:`Code of Conduct <codeofconduct>`
 
+Using AI tools
+--------------
+
+Questions and contributions are welcome whatever your background. You don't need
+an engineering qualification or a proposed fix to ask why a result looks wrong.
+
+You can use AI tools to help with code, analysis, documentation and replies.
+These guidelines apply to everyone, including maintainers. You are responsible
+for what you submit. Please don't let an agent post on your behalf.
+
+Questions, answers and reviews
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+- If you're stuck, tell us what you tried and what surprised you. A small
+  example often helps.
+- Read the thread before replying. If AI generated your reply, check it before
+  posting, disclose that you used AI and be ready to explain the reasoning.
+  Avoid repeating an existing answer unless you have something to add.
+- Give others a way to check technical claims. A short calculation, a reference
+  you've read or a reproducible example can be enough. Include relevant
+  assumptions such as units, axis conventions or mesh size. Make clear what
+  you've verified and where you're unsure.
+
+Pull requests
+^^^^^^^^^^^^^
+
+Review and understand the whole change. Explain why it's needed, which tests
+you ran and what you couldn't verify. If a change affects numerical results,
+explain how you independently checked the expected values. Check references,
+respect licences and credit any material you reuse.
+
+When to disclose AI use
+^^^^^^^^^^^^^^^^^^^^^^^
+
+If AI made a substantial contribution to a pull request or technical post,
+include a brief note in the PR description, issue, discussion post, comment or
+review itself. Say what AI helped with and how you checked it. This includes
+generating code, developing a calculation or drafting a technical answer.
+
+For example, "I used AI to draft the mesh refinement script. I checked the
+dimensions against the drawing and ran the script locally."
+
+No disclosure is needed for spelling, grammar, translation or polishing your
+own wording without changing its meaning.
+
+Follow-up
+^^^^^^^^^
+
+If we need more information to assess a contribution, we'll ask once. If the
+information isn't provided, we may close the issue or pull request, or leave
+the discussion there. We may ignore obvious spam without replying.
+
 How to report a bug
 -------------------
 
