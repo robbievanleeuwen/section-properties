@@ -950,3 +950,77 @@ def test_compound_align_center(unit_square_compound):
 
     with pytest.raises(ValueError, match="align_to must be either a Geometry object"):
         geom_shift = geom.align_center(1.5)
+
+
+def test_region_inside_hole_bar_in_frame():
+    """Tests meshing a solid bar located inside a hollow rectangular frame."""
+    outer = primitive_sections.rectangular_section(d=50, b=50)
+    hole = primitive_sections.rectangular_section(d=30, b=30).shift_section(10, 10)
+    frame = outer - hole
+    bar = primitive_sections.rectangular_section(d=10, b=10).shift_section(20, 20)
+
+    for geom in (bar + frame, frame + bar):
+        assert len(geom.holes) == 1
+        hole_pt = Point(geom.holes[0])
+        assert not bar.geom.contains(hole_pt)
+        assert not frame.geom.contains(hole_pt)
+        assert Polygon(frame.geom.interiors[0]).contains(hole_pt)
+
+        geom.create_mesh(mesh_sizes=[20])
+        sec = Section(geom)
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(1700.0)
+
+
+def test_region_inside_hole_nested_tubes():
+    """Tests concentric hollow sections keep one hole point per empty gap."""
+    inner = steel_sections.circular_hollow_section(60, 5, 32)
+    outer = steel_sections.circular_hollow_section(100, 5, 32)
+    expected_area = inner.calculate_area() + outer.calculate_area()
+
+    for geom in (inner + outer, outer + inner):
+        assert len(geom.holes) == 2
+        inner_bore = Polygon(inner.geom.interiors[0])
+        outer_gap = Polygon(outer.geom.interiors[0]).difference(
+            Polygon(inner.geom.exterior)
+        )
+        pts = [Point(h) for h in geom.holes]
+        assert sum(inner_bore.contains(p) for p in pts) == 1
+        assert sum(outer_gap.contains(p) for p in pts) == 1
+
+        geom.create_mesh(mesh_sizes=[20])
+        sec = Section(geom)
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(expected_area, rel=1e-4)
+
+
+def test_region_inside_hole_three_nested_tubes():
+    """Tests three nested hollow tubes produce one hole point per distinct gap."""
+    t1 = steel_sections.circular_hollow_section(40, 4, 32)
+    t2 = steel_sections.circular_hollow_section(80, 4, 32)
+    t3 = steel_sections.circular_hollow_section(120, 4, 32)
+    geom = t1 + t2 + t3
+
+    assert len(geom.holes) == 3
+    bore = Polygon(t1.geom.interiors[0])
+    gap_12 = Polygon(t2.geom.interiors[0]).difference(Polygon(t1.geom.exterior))
+    gap_23 = Polygon(t3.geom.interiors[0]).difference(Polygon(t2.geom.exterior))
+    pts = [Point(h) for h in geom.holes]
+    assert sum(bore.contains(p) for p in pts) == 1
+    assert sum(gap_12.contains(p) for p in pts) == 1
+    assert sum(gap_23.contains(p) for p in pts) == 1
+
+
+def test_multiple_disjoint_bars_inside_hole():
+    """Tests two disjoint solid bars inside one hole leave one valid hole point."""
+    outer = primitive_sections.rectangular_section(d=60, b=80)
+    hole = primitive_sections.rectangular_section(d=40, b=60).shift_section(10, 10)
+    frame = outer - hole
+    bar1 = primitive_sections.rectangular_section(d=10, b=10).shift_section(20, 20)
+    bar2 = primitive_sections.rectangular_section(d=10, b=10).shift_section(50, 20)
+    geom = frame + bar1 + bar2
+
+    assert len(geom.holes) == 1
+    hole_pt = Point(geom.holes[0])
+    assert Polygon(frame.geom.interiors[0]).contains(hole_pt)
+    assert not any(g.geom.contains(hole_pt) for g in (frame, bar1, bar2))

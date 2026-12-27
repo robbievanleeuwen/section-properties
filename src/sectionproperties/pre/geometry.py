@@ -2442,11 +2442,34 @@ class CompoundGeometry(Geometry):
         unionized_poly = unionized_poly.buffer(buffer_amount)
 
         if isinstance(unionized_poly, MultiPolygon):
-            for poly in unionized_poly.geoms:
+            polys = list(unionized_poly.geoms)
+            filled_polys = [Polygon(poly.exterior) for poly in polys]
+            for idx, poly in enumerate(polys):
                 for interior in poly.interiors:
-                    rp: Point = Polygon(interior).representative_point()
-                    coords = rp.coords[0]
-                    resultant_holes.append(coords)  # pyright: ignore [reportArgumentType]
+                    hole_poly = Polygon(interior)
+                    other_regions = [
+                        filled
+                        for j, filled in enumerate(filled_polys)
+                        if j != idx
+                        and filled.intersects(hole_poly)
+                        and not filled.contains(hole_poly)
+                    ]
+                    if other_regions:
+                        remaining = filter_non_polygons(
+                            hole_poly.difference(unary_union(other_regions))  # pyright: ignore [reportArgumentType]
+                        )
+                    else:
+                        remaining = hole_poly
+
+                    hole_parts = (
+                        remaining.geoms
+                        if isinstance(remaining, MultiPolygon)
+                        else [remaining]
+                    )
+                    for part in hole_parts:
+                        if part.area > 0:
+                            rp = part.representative_point()
+                            resultant_holes.append((float(rp.x), float(rp.y)))
 
         elif isinstance(unionized_poly, Polygon):  # pyright: ignore [reportUnnecessaryIsInstance]
             if Geometry(unionized_poly).holes:
