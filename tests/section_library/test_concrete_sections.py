@@ -811,3 +811,79 @@ def test_add_bar():
     bar_2 = rect.geoms[2]
     check.almost_equal(bar_1.calculate_centroid(), (100, 100))
     check.almost_equal(bar_2.calculate_centroid(), (200, 200))
+
+
+def test_side_bars_without_diameter():
+    """Tests that side bars with an area but no diameter raise an error."""
+    kwargs = {
+        "d": 600,
+        "b": 300,
+        "dia_top": 16,
+        "area_top": 200,
+        "n_top": 2,
+        "c_top": 30,
+        "dia_bot": 16,
+        "area_bot": 200,
+        "n_bot": 2,
+        "c_bot": 30,
+        "area_side": 200,
+        "c_side": 30,
+    }
+    tee = {"d_f": 150, "b_f": 600}
+
+    with pytest.raises(ValueError, match="dia_side is required"):
+        cs.concrete_rectangular_section(**kwargs, n_side=2)
+
+    with pytest.raises(ValueError, match="dia_side is required"):
+        cs.concrete_tee_section(**kwargs, **tee, n_side=2)
+
+    # no side bars (the concrete tee section consists of two regions)
+    assert len(cs.concrete_rectangular_section(**kwargs).geoms) == 5
+    assert len(cs.concrete_tee_section(**kwargs, **tee).geoms) == 6
+
+    # with a diameter
+    kwargs["dia_side"] = 16
+    assert len(cs.concrete_rectangular_section(**kwargs, n_side=2).geoms) == 9
+    assert len(cs.concrete_tee_section(**kwargs, **tee, n_side=2).geoms) == 10
+
+
+@pytest.mark.parametrize("spacing", [150, 200, 260, 300])
+def test_double_lift_core_b_pier_spacing(get_materials, spacing):
+    """Tests the spacing of the inner bars of the pier between the doors."""
+    conc_mat, steel_mat = get_materials
+    d, b, t1, t2, t3, a, dia, cover = 5000, 2000, 200, 150, 300, 1100, 16, 30
+
+    core = cs.double_lift_core_b(
+        d=d,
+        b=b,
+        t1=t1,
+        t2=t2,
+        t3=t3,
+        a=a,
+        dia_bar=dia,
+        area_bar=200,
+        spacing=spacing,
+        cover=cover,
+        double=True,
+        conc_mat=conc_mat,
+        steel_mat=steel_mat,
+    )
+
+    # inner bars of the pier, below and above the middle of the central wall
+    nib = 0.25 * (d - 2 * t1 - 2 * a - t3)
+    x_bar = b - t2 + cover + dia / 2
+    edge = 0.5 * d - nib - 0.5 * t3
+    centroids = [
+        geom.calculate_centroid() for geom in core.geoms if geom.material == steel_mat
+    ]
+    ys = np.sort(
+        [y for x, y in centroids if abs(x - x_bar) < 1e-6 and edge < y < d - edge]
+    )
+    n = len(ys) // 2
+
+    # from the cover at the door to the inner bar of the central wall
+    assert ys[0] == pytest.approx(edge + cover + dia / 2)
+    assert ys[n - 1] == pytest.approx(0.5 * (d - t3) + cover + dia / 2)
+    assert ys[::-1] == pytest.approx(d - ys)
+    assert np.diff(ys[:n]) == pytest.approx(np.full(n - 1, nib / (n - 1)))
+    assert np.diff(ys[:n]).max() <= spacing

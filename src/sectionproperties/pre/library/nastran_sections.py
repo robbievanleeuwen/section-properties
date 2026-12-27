@@ -628,6 +628,7 @@ def nastran_dbox(
     if (
         not (dim_4 + dim_5 + dim_6) < dim_1
         or not (dim_4 + 0.5 * dim_5) < dim_3
+        or not (dim_3 + 0.5 * dim_5) < (dim_1 - dim_6)
         or not (dim_7 + dim_8) < dim_2
         or not (dim_9 + dim_10) < dim_2
     ):

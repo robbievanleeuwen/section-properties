@@ -30,6 +30,7 @@ def circular_hollow_section(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -47,6 +48,9 @@ def circular_hollow_section(
 
             circular_hollow_section(d=48, t=3.2, n=64).plot_geometry()
     """
+    # ensure the walls do not overlap
+    sp_utils.check_walls(d - 2 * t)
+
     points_inner: list[tuple[float, float]] = []
     points_outer: list[tuple[float, float]] = []
 
@@ -98,6 +102,7 @@ def elliptical_hollow_section(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -116,6 +121,9 @@ def elliptical_hollow_section(
 
             elliptical_hollow_section(d_x=50, d_y=25, t=2, n=64).plot_geometry()
     """
+    # ensure the walls do not overlap
+    sp_utils.check_walls(d_x - 2 * t, d_y - 2 * t)
+
     points_inner: list[tuple[float, float]] = []
     points_outer: list[tuple[float, float]] = []
 
@@ -182,6 +190,7 @@ def rectangular_hollow_section(
             thickness is equal to the flange thickness, ``t_w = t``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -206,6 +215,9 @@ def rectangular_hollow_section(
     # set web thickness
     if t_w is None:
         t_w = t
+
+    # ensure the walls do not overlap
+    sp_utils.check_walls(d - 2 * t, b - 2 * t_w)
 
     # calculate internal radius
     if r_in is None:
@@ -276,6 +288,7 @@ def polygon_hollow_section(
 
     Raises:
         ValueError: Number of sides in polygon must be greater than or equal to 3
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -312,6 +325,9 @@ def polygon_hollow_section(
     # determine distance from origin to point perpendicular on face of side
     a_out = d / 2 * np.cos(alpha / 2)
     a_in = a_out - t
+
+    # ensure the walls do not overlap
+    sp_utils.check_walls(a_in)
 
     # determine side length for outer & inner faces neglecting radii
     side_length_out = d * np.sin(alpha / 2)
@@ -1118,7 +1134,8 @@ def cee_section(
     Args:
         d: Depth of the cee section
         b: Width of the cee section
-        l: Lip of the cee section (which can be zero)
+        l: Lip of the cee section (which can be zero). A lip that is not longer than
+            the thickness ``t`` is ignored
         t: Thickness of the cee section
         r_out: Outer radius of the cee section
         n_r: Number of points discretising the outer radius
@@ -1154,7 +1171,7 @@ def cee_section(
     points += sp_utils.draw_radius(pt=(r_out, r_out), r=r_out, theta=np.pi, n=n_r)
 
     # if the lip is longer than the outer radius (curve + straight section
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the outer bottom right radius
         points += sp_utils.draw_radius(
             pt=(b - r_out, r_out),
@@ -1195,7 +1212,7 @@ def cee_section(
             ccw=False,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((b, 0))
@@ -1220,7 +1237,7 @@ def cee_section(
     )
 
     # if the lip is longer than the outer radius (curve + straight section)
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the inner top right radius
         points += sp_utils.draw_radius(
             pt=(b - t - r_in, d - t - r_in),
@@ -1259,7 +1276,7 @@ def cee_section(
             n=n_r,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((b, d - t))
@@ -1300,7 +1317,8 @@ def zed_section(
         d: Depth of the zed section
         b_l: Left flange width of the zed section
         b_r: Right flange width of the zed section
-        l: Lip of the zed section (which can be zero)
+        l: Lip of the zed section (which can be zero). A lip that is not longer than
+            the thickness ``t`` is ignored
         t: Thickness of the zed section
         r_out: Outer radius of the zed section
         n_r: Number of points discretising the outer radius
@@ -1339,7 +1357,7 @@ def zed_section(
     points += sp_utils.draw_radius(pt=(r_out, r_out), r=r_out, theta=np.pi, n=n_r)
 
     # if the lip is longer than the outer radius (curve + straight section
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the outer bottom right radius
         points += sp_utils.draw_radius(
             pt=(b_r - r_out, r_out),
@@ -1380,7 +1398,7 @@ def zed_section(
             ccw=False,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((b_r, 0))
@@ -1399,7 +1417,7 @@ def zed_section(
     points += sp_utils.draw_radius(pt=(t - r_out, d - r_out), r=r_out, theta=0, n=n_r)
 
     # if the lip is longer than the outer radius (curve + straight section
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the outer top left radius
         points += sp_utils.draw_radius(
             pt=(t - b_l + r_out, d - r_out),
@@ -1438,7 +1456,7 @@ def zed_section(
             ccw=False,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((t - b_l, d))
@@ -1484,6 +1502,7 @@ def box_girder_section(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -1534,6 +1553,13 @@ def box_girder_section(
     inner_points.append((x_c + 0.5 * b_b + x_bot - web_x, t_fb))
     inner_points.append((x_c + 0.5 * b_t + x_top - web_x, d - t_ft))
     inner_points.append((x_c - 0.5 * b_t - x_top + web_x, d - t_ft))
+
+    # ensure the walls do not overlap, at the bottom and at the top
+    sp_utils.check_walls(
+        d - t_ft - t_fb,
+        inner_points[1][0] - inner_points[0][0],
+        inner_points[2][0] - inner_points[3][0],
+    )
 
     outer_polygon = Polygon(outer_points)
     inner_polygon = Polygon(inner_points)

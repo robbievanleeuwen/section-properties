@@ -5,6 +5,21 @@ from __future__ import annotations
 import numpy as np
 
 
+def check_walls(*widths: float) -> None:
+    """Checks that the walls of a hollow section do not overlap.
+
+    Args:
+        widths: Clear distances between opposite walls
+
+    Raises:
+        ValueError: If any of the distances is negative
+    """
+    if any(width < 0 for width in widths):
+        msg = "Invalid geometry specified, the walls of the hollow section are too "
+        msg += "thick and overlap."
+        raise ValueError(msg)
+
+
 def draw_radius(
     pt: tuple[float, float],
     r: float,
