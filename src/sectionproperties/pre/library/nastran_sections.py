@@ -487,6 +487,11 @@ def nastran_fcross(
     Constructs a flanged cruciform cross-section with the intersection's middle
     center at the origin ``(0, 0)``, with eight parameters defining dimensions
 
+    .. note::
+
+        This section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
+        editions).
+
     Args:
         dim_1: Depth (y) of flanged cruciform
         dim_2: Width (x) of flanged cruciform
@@ -687,6 +692,11 @@ def nastran_gbox(
 
     Constructs a GBOX section with the bottom left corner of its bounding box at the
     origin ``(0, 0)``, with six parameters defining dimensions.
+
+    .. note::
+
+        This section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
+        editions).
 
     Args:
         dim_1: Width (x) of the GBOX-section

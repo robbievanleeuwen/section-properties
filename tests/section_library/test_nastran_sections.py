@@ -9,7 +9,7 @@ import sectionproperties.pre.library.nastran_sections as ns
 from sectionproperties.pre import CompoundGeometry
 from sectionproperties.pre.library import rectangular_section
 
-# recovery points C, D, E and F of Figures 9-106 to 9-109 (and 9-113 for the L section)
+# recovery points C, D, E and F of Figures 9-106 to 9-109 (PBEAML figures for L section)
 # of the MSC Nastran 2024.1 Quick Reference Guide, in the coordinates of the geometry.
 # FCROSS and GBOX are not in the guide.
 sections = [
@@ -23,7 +23,11 @@ sections = [
     ("bar", (2, 3), [(1, 1.5), (1, -1.5), (-1, -1.5), (-1, 1.5)]),
     ("cross", (1.5, 0.5, 3, 0.25), [(1, 3), (2, 1.5), (1, 0), (0, 1.5)]),
     ("h", (2, 1, 3, 0.25), [(3, 3), (3, 0), (0, 0), (0, 3)]),
-    ("tee1", (3, 3.5, 0.375, 0.25), [(0.375, 1.5), (0.375, 0), (-3.5, 1.5), (0.375, 3)]),
+    (
+        "tee1",
+        (3, 3.5, 0.375, 0.25),
+        [(0.375, 1.5), (0.375, 0), (-3.5, 1.5), (0.375, 3)],
+    ),
     ("i1", (1, 0.75, 4, 5), [(1.75, 5), (1.75, 0), (0, 0), (0, 5)]),
     ("chan1", (0.75, 1, 3, 4), [(1.75, 4), (1.75, 0), (0, 0), (0, 4)]),
     ("zed", (1.125, 0.5, 3.5, 4), [(1.625, 4), (2.75, 0), (1.125, 0), (0, 4)]),
