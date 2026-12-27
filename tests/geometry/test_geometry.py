@@ -950,3 +950,28 @@ def test_compound_align_center(unit_square_compound):
 
     with pytest.raises(ValueError, match="align_to must be either a Geometry object"):
         geom_shift = geom.align_center(1.5)
+
+
+def test_compound_region_inside_hole():
+    """Tests that a region inside a hole of another region is not removed from the mesh.
+
+    A 10x10 bar sits inside the 30x30 hole of a 50x50 frame without touching it. The
+    expected area is 2500 - 900 + 100 = 1700, in either order of the regions.
+    """
+    outer = primitive_sections.rectangular_section(d=50, b=50)
+    hole = primitive_sections.rectangular_section(d=30, b=30).shift_section(10, 10)
+    frame = outer - hole
+    bar = primitive_sections.rectangular_section(d=10, b=10).shift_section(20, 20)
+
+    for geom in [bar + frame, frame + bar]:
+        # the hole point must lie in the gap around the bar, not inside the bar
+        assert len(geom.holes) == 1
+        hole_x, hole_y = geom.holes[0]
+        assert not (20 <= hole_x <= 30 and 20 <= hole_y <= 30)
+        assert 10 < hole_x < 40
+        assert 10 < hole_y < 40
+
+        geom.create_mesh(mesh_sizes=[20])
+        sec = Section(geom)
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(1700)

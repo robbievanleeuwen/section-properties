@@ -2437,16 +2437,26 @@ class CompoundGeometry(Geometry):
         # Determine if new holes have been created or if existing
         # holes have been destroyed (or "filled in").
         resultant_holes: list[tuple[float, float]] = []
-        unionized_poly = unary_union([geom.geom for geom in self.geoms])
+        geoms_union = unary_union([geom.geom for geom in self.geoms])
+        unionized_poly = geoms_union
         buffer_amount = unionized_poly.area * SCALE_CONSTANT
         unionized_poly = unionized_poly.buffer(buffer_amount)
 
         if isinstance(unionized_poly, MultiPolygon):
             for poly in unionized_poly.geoms:
                 for interior in poly.interiors:
-                    rp: Point = Polygon(interior).representative_point()
-                    coords = rp.coords[0]
-                    resultant_holes.append(coords)  # pyright: ignore [reportArgumentType]
+                    # A hole may contain other geometries (e.g. a region placed
+                    # inside a hole without touching it). Only the parts of the hole
+                    # not covered by any geometry are true voids, so mark each of
+                    # those parts rather than the hole as a whole.
+                    void = Polygon(interior).difference(geoms_union)
+                    void_parts = getattr(void, "geoms", [void])
+                    for void_part in void_parts:
+                        if void_part.is_empty or void_part.geom_type != "Polygon":
+                            continue
+                        rp = void_part.representative_point()
+                        coords = rp.coords[0]
+                        resultant_holes.append(coords)  # pyright: ignore [reportArgumentType]
 
         elif isinstance(unionized_poly, Polygon):  # pyright: ignore [reportUnnecessaryIsInstance]
             if Geometry(unionized_poly).holes:
