@@ -88,9 +88,8 @@ Composite Analysis Results
 The following results can be obtained if one or more material properties have been
 applied. Some methods support obtaining transformed properties by supplying an optional
 reference elastic modulus or material (typically those prefaced with an *e*, e.g.
-``get_eic``). For an example of this see
-`Retrieving Section Properties <../examples/results/get_results.ipynb>`_. Click on the
-relevant ``get`` method for more information.
+``get_eic``). See :doc:`../examples/results/get_results` for an example. Click on
+the relevant ``get`` method for more information.
 
 Geometric Analysis
 """"""""""""""""""
@@ -197,8 +196,25 @@ modulus-weighted manner. If no materials are applied (i.e. the geometry has the
         ei_gross = sec.get_eic()
         ic_eff = sec.get_eic(e_ref=concrete)
 
-    For further detail, refer to the example in
-    `Retrieving Section Properties <../examples/results/get_results.ipynb>`_.
+.. _label-composite-torsion:
+
+.. warning::
+
+    **Torsional rigidity of composite sections**
+
+    By default, :meth:`~sectionproperties.analysis.section.Section.get_ej` returns
+    the torsion constant weighted by the elastic modulus :math:`E`. If all materials
+    have the same Poisson's ratio, multiplying this result by :math:`G_{eff}/E_{eff}`
+    gives the torsional rigidity :math:`GJ`.
+
+    With different Poisson's ratios, this conversion is generally approximate.
+    The torsional warping function and shear stresses due to an applied torque
+    can also be affected. Changing ``e_ref`` only rescales the result.
+
+    To calculate :math:`GJ`, create a separate section using each material's
+    shear modulus :math:`G` as its ``elastic_modulus`` and call ``get_ej()`` directly
+    after a frame or warping analysis. Use the original section for other properties.
+    See :doc:`../examples/results/get_results` for a worked example.
 
 .. admonition:: Modelling Recommendations
     :class: tip

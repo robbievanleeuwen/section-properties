@@ -504,8 +504,8 @@ in the calculation of the :ref:`label-theory-elastic-section-moduli` and
 Torsion Constant
 ~~~~~~~~~~~~~~~~
 
-The Saint-Venant torsion constant (:math:`J`) can be obtained by solving the below
-partial differential equation for the warping function, :math:`\omega`:
+For a homogeneous section, the Saint-Venant torsion constant (:math:`J`) can be
+obtained by solving the following equation for the warping function, :math:`\omega`:
 
 .. math::
   \nabla^2 \omega = 0
@@ -825,8 +825,8 @@ Similarly, the normal stress resulting from a bending moments :math:`M_{11}` and
 Torsion Stresses
 ~~~~~~~~~~~~~~~~
 
-The shear stresses resulting from a torsion moment :math:`M_{zz}` at any point :math:`i`
-within an element :math:`e` are given by [Pilkey]_:
+For a homogeneous section, the shear stresses due to a torsion moment :math:`M_{zz}`
+at any point :math:`i` within an element :math:`e` are given by [Pilkey]_:
 
 .. math::
   \boldsymbol{\tau}^e =
@@ -929,24 +929,43 @@ then becomes:
 .. math::
   \int f(x,y) \, d \widetilde{A} = \sum_i^n w_i f(\eta_i, \xi_i, \zeta_i) \, J_i E_e
 
-[Pilkey]_ also notes that an assumption of the elastic cross-sectional
-analysis of warping and shear is that:
+Saint-Venant Torsion
+~~~~~~~~~~~~~~~~~~~~
+
+For perfectly bonded isotropic materials, the shear modulus :math:`G_e` of each
+element determines its contribution to the torsional rigidity. In the equations
+for the :ref:`label-theory-torsion`, this means weighting the element stiffness
+matrix, load vector and polar second moment of area by :math:`G_e`.
+
+``sectionproperties`` uses :math:`E_e` for all three terms to calculate :math:`EJ`.
+When all materials have the same Poisson's ratio :math:`\nu`, the ratio
+
+.. math::
+  \frac{G_e}{E_e} = \frac{1}{2(1+\nu)} = \frac{G_{eff}}{E_{eff}}
+
+is constant. Multiplying the stiffness matrix and load vector by this ratio
+leaves the warping function unchanged. Applying the same factor to the polar
+second moment of area then gives :math:`GJ = (G_{eff}/E_{eff}) EJ`.
+
+When Poisson's ratios differ, weighting by :math:`E_e` instead of :math:`G_e`
+can change the warping function. Even if the warping function is unchanged,
+the conversion can still give an incorrect rigidity because each material's
+contribution to the polar second moment of area must be scaled individually.
+Torsional shear stresses also depend on the local shear modulus. See
+:ref:`composite torsion <label-composite-torsion>` for guidance on calculating
+:math:`GJ`.
+
+Transverse Shear
+~~~~~~~~~~~~~~~~
+
+Following [Pilkey]_, the transverse shear analysis assumes that
 
 .. math::
   \sigma_x = \sigma_y = \tau_{xy} = 0
 
-However, for composite sections with variable Poisson's ratios, this assumption does not
-hold. [Pilkey]_ does mention that engineering materials often have very
-similar Poisson's ratios and therefore the difference can be negligible.
-
-.. warning::
-  If the Poisson's ratio of two materials used in a composite analysis are vastly
-  different, the assumptions used in ``sectionproperties`` may not hold, see Chapter 5 &
-  6 of [Pilkey]_.
-
-For the warping and shear analysis of composite cross-sections, ``sectionproperties``
-defines an area based on an effective Poisson's ratio that is used to calculate the
-relevant properties described above:
+This assumption may break down when the materials have different Poisson's ratios
+(see Chapters 5 and 6 of [Pilkey]_). For the transverse shear calculation,
+``sectionproperties`` uses an effective Poisson's ratio given by
 
 .. math::
   \nu_{eff} = \frac{(E.A)_g}{2 (G.A)_g} - 1
