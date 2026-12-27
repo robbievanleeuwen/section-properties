@@ -13,7 +13,7 @@ and warping constant are essential in the verification of slender steel structur
 lateral-torsional buckling is critical.
 
 Warping independent properties for basic cross-sections are relatively simple to
-calculate by hand. However accurate warping independent properties, even for the most
+calculate by hand. However accurate warping dependent properties, even for the most
 basic cross-section, require solving several boundary value partial differential
 equations. This necessitates numerical methods in the calculation of these properties,
 which can be extended to arbitrary complex sections.
@@ -34,16 +34,17 @@ be defined by a series of points, segments and holes.
 Mesh Generation
 ---------------
 
-The cross-section is meshed using quadratic superparametric triangular elements
+The cross-section is meshed using quadratic subparametric triangular elements
 (``Tri6``) using the `CyTriangle library <https://github.com/m-clare/cytriangle>`__ for
-Python. Superparametric quadratic elements are defined as having straight edges and
-mid-nodes located at the mid-point between adjacent corner nodes. ``CyTriangle``
+Python. Subparametric quadratic elements are defined as having straight edges and
+mid-nodes located at the mid-point between adjacent corner nodes, i.e. the geometry is
+interpolated linearly, while the solution is interpolated quadratically. ``CyTriangle``
 implements `Triangle <https://www.cs.cmu.edu/~quake/triangle.html>`__, which is a two
 dimensional quality mesh generator and Delaunay triangulator written by Jonathan
 Shewchuk in C.
 
 For the calculation of warping independent properties (i.e. area properties), the mesh
-quality is not important as superparametric elements have a constant Jacobian and will
+quality is not important as subparametric elements have a constant Jacobian and will
 result in an exact solution independent of mesh quality. However, this is not the case
 for the calculation of warping dependent properties. As a result, mesh quality and
 refinement is critical and thus the user is encouraged to ensure an adequate mesh is
@@ -58,7 +59,7 @@ Element Type
 Quadratic six noded triangular elements were implemented in ``sectionproperties`` in
 order to utilise the finite element formulations for calculating section properties. The
 figure below shows a generic six noded triangular element. As previously mentioned,
-``sectionproperties`` implements superparametric elements, therefore the edges in the
+``sectionproperties`` implements subparametric elements, therefore the edges in the
 below image will always be straight and not curved.
 
 .. figure:: ../_static/theory/six-noded-triangle.png
@@ -186,9 +187,23 @@ in the following expression for the :math:`\textbf{B}` matrix:
 Numerical Integration
 ~~~~~~~~~~~~~~~~~~~~~
 
-Three different integration schemes are utilised in the cross-section analysis in order
-to evaluate the integrals of varying order polynomials. The one point, three point and
-six point integration schemes are summarised in the figure below [Felippa]_:
+Two different integration schemes are utilised in the cross-section analysis. The four
+point integration scheme, which evaluates polynomials up to the third degree exactly, is
+used for all section property integrals. The six point integration scheme, which
+evaluates polynomials up to the fourth degree exactly, is used to calculate stresses, as
+the stresses at six points are required for the :ref:`label-extrapolation`.
+
+As the elements have straight edges, the coordinates :math:`x` and :math:`y` vary
+linearly over an element, while the warping and shear functions vary quadratically.
+Therefore, all section property integrals on this page are evaluated exactly by the four
+point scheme, except for the integrals of the squared warping function
+(:math:`I_{\omega}`) and, for a non-zero Poisson's ratio, the shear deformation
+coefficients, which are of the fourth degree. The integration error in these properties
+reduces as the mesh is refined.
+
+For reference, the one point, three point and six point integration schemes are
+summarised in the figure below [Felippa]_. The one and three point schemes are not used
+in the analysis.
 
 .. list-table:: Six noded triangle integration schemes with maximum degree of polynomial
     that is evaluated exactly.
@@ -215,31 +230,39 @@ six point integration schemes are summarised in the figure below [Felippa]_:
           6pt integration; p-degree=4
 
 The locations and weights of the Gauss points are summarised in the table below
-[Felippa]_:
+[Felippa]_. Those of the four point scheme are as implemented in ``sectionproperties``:
 
-+--------+-----------------------+----------------------+------------------------+---------------------+
-| Scheme | :math:`\eta`-location | :math:`\xi`-location | :math:`\zeta`-location | weight              |
-+========+=======================+======================+========================+=====================+
-| 1 pt.  | :math:`\frac{1}{3}`   | :math:`\frac{1}{3}`  | :math:`\frac{1}{3}`    | 1                   |
-+--------+-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`\frac{2}{3}`   | :math:`\frac{1}{6}`  | :math:`\frac{1}{6}`    | :math:`\frac{1}{3}` |
-|        +-----------------------+----------------------+------------------------+---------------------+
-| 3 pt.  | :math:`\frac{1}{6}`   | :math:`\frac{2}{3}`  | :math:`\frac{1}{6}`    | :math:`\frac{1}{3}` |
-|        +-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`\frac{1}{6}`   | :math:`\frac{1}{6}`  | :math:`\frac{2}{3}`    | :math:`\frac{1}{3}` |
-+--------+-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`1 - 2 g_2`     | :math:`g_2`          | :math:`g_2`            | :math:`w_2`         |
-|        +-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`g_2`           | :math:`1 - 2 g_2`    | :math:`g_2`            | :math:`w_2`         |
-|        +-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`g_2`           | :math:`g_2`          | :math:`1 - 2 g_2`      | :math:`w_2`         |
-| 6 pt.  +-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`g_1`           | :math:`g_1`          | :math:`1 - 2 g_1`      | :math:`w_1`         |
-|        +-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`1 - 2 g_1`     | :math:`g_1`          | :math:`g_1`            | :math:`w_1`         |
-|        +-----------------------+----------------------+------------------------+---------------------+
-|        | :math:`g_1`           | :math:`1 - 2 g_1`    | :math:`g_1`            | :math:`w_1`         |
-+--------+-----------------------+----------------------+------------------------+---------------------+
++--------+-----------------------+----------------------+------------------------+------------------------+
+| Scheme | :math:`\eta`-location | :math:`\xi`-location | :math:`\zeta`-location | weight                 |
++========+=======================+======================+========================+========================+
+| 1 pt.  | :math:`\frac{1}{3}`   | :math:`\frac{1}{3}`  | :math:`\frac{1}{3}`    | 1                      |
++--------+-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`\frac{2}{3}`   | :math:`\frac{1}{6}`  | :math:`\frac{1}{6}`    | :math:`\frac{1}{3}`    |
+|        +-----------------------+----------------------+------------------------+------------------------+
+| 3 pt.  | :math:`\frac{1}{6}`   | :math:`\frac{2}{3}`  | :math:`\frac{1}{6}`    | :math:`\frac{1}{3}`    |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`\frac{1}{6}`   | :math:`\frac{1}{6}`  | :math:`\frac{2}{3}`    | :math:`\frac{1}{3}`    |
++--------+-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`\frac{1}{3}`   | :math:`\frac{1}{3}`  | :math:`\frac{1}{3}`    | :math:`-\frac{27}{48}` |
+|        +-----------------------+----------------------+------------------------+------------------------+
+| 4 pt.  | :math:`\frac{3}{5}`   | :math:`\frac{1}{5}`  | :math:`\frac{1}{5}`    | :math:`\frac{25}{48}`  |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`\frac{1}{5}`   | :math:`\frac{3}{5}`  | :math:`\frac{1}{5}`    | :math:`\frac{25}{48}`  |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`\frac{1}{5}`   | :math:`\frac{1}{5}`  | :math:`\frac{3}{5}`    | :math:`\frac{25}{48}`  |
++--------+-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`1 - 2 g_2`     | :math:`g_2`          | :math:`g_2`            | :math:`w_2`            |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`g_2`           | :math:`1 - 2 g_2`    | :math:`g_2`            | :math:`w_2`            |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`g_2`           | :math:`g_2`          | :math:`1 - 2 g_2`      | :math:`w_2`            |
+| 6 pt.  +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`g_1`           | :math:`g_1`          | :math:`1 - 2 g_1`      | :math:`w_1`            |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`1 - 2 g_1`     | :math:`g_1`          | :math:`g_1`            | :math:`w_1`            |
+|        +-----------------------+----------------------+------------------------+------------------------+
+|        | :math:`g_1`           | :math:`1 - 2 g_1`    | :math:`g_1`            | :math:`w_1`            |
++--------+-----------------------+----------------------+------------------------+------------------------+
 
 The parameters for the six point numerical integration are shown below:
 
@@ -258,7 +281,7 @@ cartesian element [Pilkey]_. The transformation formula for integrals is:
 
 where the sum is taken over the integration points, :math:`w_i` is the weight of the
 current integration point and :math:`J_i` is the Jacobian at the current integration
-point (recall that the Jacobian is constant for the superparametric six noded triangular
+point (recall that the Jacobian is constant for the subparametric six noded triangular
 element).
 
 .. _label-extrapolation:
@@ -336,11 +359,11 @@ The area ``A`` of the cross-section is given by [Pilkey]_:
 .. math::
   A = \int_A dx \, dy = \sum_e A_e = \sum_e \int_{\Omega} J_e \, d\eta \, d\xi \, d\zeta
 
-As the Jacobian is constant over the element, the integration over the element domain in
-the above equation can be performed using one point integration:
+The integration over the element domain in the above equation is performed using four
+point integration:
 
 .. math::
-  A = \sum_e \sum_{i=1}^1 w_i J_i
+  A = \sum_e \sum_{i=1}^4 w_i J_i
 
 First Moments of Area
 ~~~~~~~~~~~~~~~~~~~~~
@@ -352,12 +375,12 @@ The first moments of area are defined by [Pilkey]_:
   Q_y &= \int_A x \, dA = \sum_e \int_{\Omega} \textbf{N} \textbf{x}_e J_e \, d\eta \, d\xi \, d\zeta \\
 
 where :math:`\textbf{x}_e` and :math:`\textbf{y}_e` are column vectors containing the
-cartesian coordinates of the element nodes. The above equations can be evaluated using
-three point integration as the shape functions (:math:`\textbf{N}`) are quadratic:
+cartesian coordinates of the element nodes. The above equations are evaluated using four
+point integration:
 
 .. math::
-  Q_x &= \sum_e \sum_{i=1}^3 w_i \textbf{N}_i \textbf{y}_e J_e \\
-  Q_y &= \sum_e \sum_{i=1}^3 w_i \textbf{N}_i \textbf{x}_e J_e \\
+  Q_x &= \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \textbf{y}_e J_e \\
+  Q_y &= \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \textbf{x}_e J_e \\
 
 Centroids
 ~~~~~~~~~
@@ -378,13 +401,13 @@ The second moments of area are defined by [Pilkey]_:
   I_{yy} &= \int_A x^2 \, dA = \sum_e \int_{\Omega} (\textbf{N} \textbf{x}_e)^2 J_e \, d\eta \, d\xi \, d\zeta \\
   I_{xy} &= \int_A xy \, dA = \sum_e \int_{\Omega} \textbf{N} \textbf{y}_e \textbf{N} \textbf{x}_e  J_e \, d\eta \, d\xi \, d\zeta \\
 
-The above equations can be evaluated using six point integration as the square of the
-shape functions are quartic:
+The above equations are evaluated using four point integration, which is exact as the
+integrands are of the second degree:
 
 .. math::
-  I_{xx} &= \sum_e \sum_{i=1}^6 w_i (\textbf{N}_i \textbf{y}_e)^2 J_e \\
-  I_{yy} &= \sum_e \sum_{i=1}^6 w_i (\textbf{N}_i \textbf{x}_e)^2 J_e \\
-  I_{xy} &= \sum_e \sum_{i=1}^6 w_i \textbf{N} \textbf{y}_e \textbf{N} \textbf{x}_e J_e \\
+  I_{xx} &= \sum_e \sum_{i=1}^4 w_i (\textbf{N}_i \textbf{y}_e)^2 J_e \\
+  I_{yy} &= \sum_e \sum_{i=1}^4 w_i (\textbf{N}_i \textbf{x}_e)^2 J_e \\
+  I_{xy} &= \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \textbf{y}_e \textbf{N}_i \textbf{x}_e J_e \\
 
 The above equations list the second moments of area about the global coordinate system
 axis, which is chosen arbitrarily by the user. These properties can be found about the
@@ -398,12 +421,12 @@ centroidal axis of the cross-section by using the parallel axis theorem:
 Radii of Gyration
 ~~~~~~~~~~~~~~~~~
 
-The radii of gyration can be calculated from the second moments of area and the
-cross-sectional area as follows [Pilkey]_:
+The radii of gyration can be calculated from the second moments of area about the
+centroidal axis and the cross-sectional area as follows [Pilkey]_:
 
 .. math::
-  r_x = \sqrt{\frac{I_{xx}}{A}} \\
-  r_y = \sqrt{\frac{I_{yy}}{A}} \\
+  r_x = \sqrt{\frac{I_{\overline{xx}}}{A}} \\
+  r_y = \sqrt{\frac{I_{\overline{yy}}}{A}} \\
 
 .. _label-theory-elastic-section-moduli:
 
@@ -546,18 +569,18 @@ Applying numerical integration to the stiffness matrix and load vector results i
 following expressions:
 
 .. math::
-  \textbf{k}^e &= \sum_{i=1}^6 w_i \textbf{B}_i^{\rm T} \textbf{B}_i J_e \\
-  \textbf{f}^e &= \sum_{i=1}^6 w_i \textbf{B}_i^{\rm T}
+  \textbf{k}^e &= \sum_{i=1}^4 w_i \textbf{B}_i^{\rm T} \textbf{B}_i J_e \\
+  \textbf{f}^e &= \sum_{i=1}^4 w_i \textbf{B}_i^{\rm T}
   \begin{bmatrix}
     \textbf{N}_i \textbf{y}_e \\
     -\textbf{N}_i \textbf{x}_e \\
   \end{bmatrix} J_e
 
-Once the warping function has been evaluated, the Saint-Venant torsion constant can be
-calculated as follows:
+Once the warping function has been evaluated, with the origin at the centroid of the
+cross-section, the Saint-Venant torsion constant can be calculated as follows:
 
 .. math::
-  J = I_{xx} + I_{yy} - \boldsymbol{\omega}^{\rm T} \textbf{K} \boldsymbol{\omega}
+  J = I_{\overline{xx}} + I_{\overline{yy}} - \boldsymbol{\omega}^{\rm T} \textbf{K} \boldsymbol{\omega}
 
 .. _label-theory-shear:
 
@@ -632,14 +655,14 @@ Applying numerical integration to the stiffness matrix and load vector results i
 following expressions:
 
 .. math::
-  \textbf{k}^e &= \sum_{i=1}^3 w_i \textbf{B}_i^{\rm T} \textbf{B}_i J_e \\
-  \textbf{f}^e_x &= \sum_{i=1}^6 w_i \left[\frac{\nu}{2} \textbf{B}_i^{\rm T}
+  \textbf{k}^e &= \sum_{i=1}^4 w_i \textbf{B}_i^{\rm T} \textbf{B}_i J_e \\
+  \textbf{f}^e_x &= \sum_{i=1}^4 w_i \left[\frac{\nu}{2} \textbf{B}_i^{\rm T}
   \begin{bmatrix}
     d_{1,i} \\
     d_{2,i} \\
   \end{bmatrix}
   + 2 (1 + \nu) \textbf{N}_i^{\rm T} (I_{\overline{xx}} \textbf{N}_i \textbf{x}_e - I_{\overline{xy}} \textbf{N}_i \textbf{y}_e) \right] J_e \\
-  \textbf{f}^e_y &= \sum_{i=1}^6 w_i \left[\frac{\nu}{2} \textbf{B}_i^{\rm T}
+  \textbf{f}^e_y &= \sum_{i=1}^4 w_i \left[\frac{\nu}{2} \textbf{B}_i^{\rm T}
   \begin{bmatrix}
     h_{1,i} \\
     h_{2,i} \\
@@ -678,8 +701,8 @@ where :math:`\textbf{F}` is the global load vector determined for the torsion pr
 becomes:
 
 .. math::
-  x_s &= \frac{1}{\Delta_s} \Bigg[\Bigg(\frac{\nu}{2} \sum_{i=1}^6 w_i (I_{\overline{yy}} \textbf{N}_i \textbf{x}_e + I_{\overline{xy}} \textbf{N}_i \textbf{y}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) - \textbf{F}^{\rm T} \boldsymbol{\Phi} \Bigg] \\
-  y_s &= \frac{1}{\Delta_s} \Bigg[ \Bigg(\frac{\nu}{2} \sum_{i=1}^6 w_i (I_{\overline{xx}} \textbf{N}_i \textbf{y}_e + I_{\overline{xy}} \textbf{N}_i \textbf{x}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) + \textbf{F}^{\rm T} \boldsymbol{\Psi} \Bigg]
+  x_s &= \frac{1}{\Delta_s} \Bigg[\Bigg(\frac{\nu}{2} \sum_{i=1}^4 w_i (I_{\overline{yy}} \textbf{N}_i \textbf{x}_e + I_{\overline{xy}} \textbf{N}_i \textbf{y}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) - \textbf{F}^{\rm T} \boldsymbol{\Phi} \Bigg] \\
+  y_s &= \frac{1}{\Delta_s} \Bigg[ \Bigg(\frac{\nu}{2} \sum_{i=1}^4 w_i (I_{\overline{xx}} \textbf{N}_i \textbf{y}_e + I_{\overline{xy}} \textbf{N}_i \textbf{x}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) + \textbf{F}^{\rm T} \boldsymbol{\Psi} \Bigg]
 
 **Trefftz's Definition:** Using thin walled assumptions, the shear centre coordinates
 according to Trefftz's definition are given by:
@@ -697,8 +720,8 @@ where the sectorial products of area are defined as:
 The finite element implementation of the above integrals are shown below:
 
 .. math::
-  I_{x\omega} &= \sum_e \sum_{i=1}^6 w_i \textbf{N}_i \textbf{x}_e \textbf{N}_i \boldsymbol{\omega}_e J_e \\
-  I_{y\omega} &= \sum_e \sum_{i=1}^6 w_i \textbf{N}_i \textbf{y}_e \textbf{N}_i \boldsymbol{\omega}_e J_e \\
+  I_{x\omega} &= \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \textbf{x}_e \textbf{N}_i \boldsymbol{\omega}_e J_e \\
+  I_{y\omega} &= \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \textbf{y}_e \textbf{N}_i \boldsymbol{\omega}_e J_e \\
 
 Shear Deformation Coefficients
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -723,7 +746,7 @@ where the shear areas are related to :math:`\kappa_x` and :math:`\kappa_y` by:
 The finite element formulation of the shear deformation coefficients is described below:
 
 .. math::
-  \kappa_x &= \sum_e \sum_{i=1}^6 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
+  \kappa_x &= \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
   \begin{bmatrix}
     d_{1,i} \\
     d_{2,i} \\
@@ -732,7 +755,7 @@ The finite element formulation of the shear deformation coefficients is describe
     d_{1,i} \\
     d_{2,i} \\
   \end{bmatrix}\right) J_e \\
-  \kappa_y &= \sum_e \sum_{i=1}^6 w_i \left(\boldsymbol{\Phi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
+  \kappa_y &= \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Phi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
   \begin{bmatrix}
     h_{1,i} \\
     h_{2,i} \\
@@ -741,7 +764,7 @@ The finite element formulation of the shear deformation coefficients is describe
     h_{1,i} \\
     h_{2,i} \\
   \end{bmatrix}\right) J_e \\
-  \kappa_{xy} &= \sum_e \sum_{i=1}^6 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
+  \kappa_{xy} &= \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
   \begin{bmatrix}
     d_{1,i} \\
     d_{2,i} \\
@@ -763,8 +786,8 @@ The warping constant, :math:`\Gamma`, can be calculated from the warping functio
 where the warping moments are calculated as follows:
 
 .. math::
-  Q_{\omega} &= \int_{\Omega} \omega \, d\Omega = \sum_e \sum_{i=1}^3 w_i \textbf{N}_i \boldsymbol{\omega}_e J_e \\
-  I_{\omega} &= \int_{\Omega} \omega^2 \, d\Omega = \sum_e \sum_{i=1}^6 w_i (\textbf{N}_i \boldsymbol{\omega}_e)^2 J_e
+  Q_{\omega} &= \int_{\Omega} \omega \, d\Omega = \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \boldsymbol{\omega}_e J_e \\
+  I_{\omega} &= \int_{\Omega} \omega^2 \, d\Omega = \sum_e \sum_{i=1}^4 w_i (\textbf{N}_i \boldsymbol{\omega}_e)^2 J_e
 
 Monosymmetry Constants
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -774,14 +797,19 @@ flanges. The constants are calculated in accordance with the formula provided in
 AS 4100-1998 [AS4100]_:
 
 .. math::
-  \beta_x &= \frac{1}{I_{xx}} \int_{\Omega} x^2 y + y^3 d\Omega - 2y_s \\
-  \beta_y &= \frac{1}{I_{yy}} \int_{\Omega} x y^2 + x^3 d\Omega - 2x_s \\
+  \beta_x^- &= -\beta_x^+ = \frac{1}{I_{\overline{xx}}} \int_{\Omega} x^2 y + y^3 d\Omega - 2y_s \\
+  \beta_y^- &= -\beta_y^+ = \frac{1}{I_{\overline{yy}}} \int_{\Omega} x y^2 + x^3 d\Omega - 2x_s \\
+
+where :math:`x`, :math:`y` and the coordinates of the shear centre are measured from the
+centroid. The *plus* and *minus* values are of equal magnitude and opposite sign, and
+refer to bending with the top (or right) flange and the bottom (or left) flange in
+compression respectively.
 
 The finite element formulation of the above integrals is described below:
 
 .. math::
-  \int_{\Omega} x^2 y + y^3 d\Omega &= \sum_e \sum_{i=1}^6 w_i \left[(\textbf{N}_i \textbf{x}_e)^2 \textbf{N}_i \textbf{y}_e + (\textbf{N}_i \textbf{y}_e)^3 \right] J_e \\
-  \int_{\Omega} x y^2 + x^3 d\Omega &= \sum_e \sum_{i=1}^6 w_i \left[\textbf{N}_i \textbf{x}_e (\textbf{N}_i \textbf{y}_e)^2 + (\textbf{N}_i \textbf{x}_e)^3 \right] J_e \\
+  \int_{\Omega} x^2 y + y^3 d\Omega &= \sum_e \sum_{i=1}^4 w_i \left[(\textbf{N}_i \textbf{x}_e)^2 \textbf{N}_i \textbf{y}_e + (\textbf{N}_i \textbf{y}_e)^3 \right] J_e \\
+  \int_{\Omega} x y^2 + x^3 d\Omega &= \sum_e \sum_{i=1}^4 w_i \left[\textbf{N}_i \textbf{x}_e (\textbf{N}_i \textbf{y}_e)^2 + (\textbf{N}_i \textbf{x}_e)^3 \right] J_e \\
 
 Cross-Section Stresses
 ----------------------

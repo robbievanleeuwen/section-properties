@@ -148,10 +148,19 @@ files using the
 
 .. note::
 
-    Loading multiple regions from a single ``.dxf`` file into a ``CompoundGeometry`` is
-    not currently supported in ``sectionproperties``. A possible work around involves
-    saving each region as a separate ``.dxf`` file, importing each region individually
-    using ``Geometry.from_dxf()``, then combining the regions using the ``+`` operator.
+    If the ``.dxf`` file contains multiple separate regions, ``Geometry.from_dxf()``
+    returns a :class:`~sectionproperties.pre.geometry.CompoundGeometry` object. All
+    regions are assigned the default material.
+
+    A closed outline inside another region is treated as a hole, and adjacent regions
+    may be merged into one. To keep these as separate regions, save each region,
+    with the outlines of its holes, as a separate ``.dxf`` file, import each region
+    individually using ``Geometry.from_dxf()``, then combine the regions using the ``+``
+    operator.
+
+    A region inside a hole may not be imported. Check the area calculated by the
+    analysis if such a region is added using the ``+`` operator, as the hole may also
+    remove the region inside it from the mesh.
 
 .. _label-geometry-3dm:
 
