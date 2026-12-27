@@ -472,6 +472,13 @@ def test_get_geometric_only(sec_no_mat_and_mat):
     with pytest.raises(RuntimeError):
         rect_mat.get_ej()
 
+    # check gj
+    with pytest.raises(RuntimeError, match="get_j"):
+        rect_no_mat.get_gj()
+
+    with pytest.raises(RuntimeError, match="frame or warping"):
+        rect_mat.get_gj()
+
     # check sc
     with pytest.raises(RuntimeError):
         rect_no_mat.get_sc()
@@ -627,6 +634,12 @@ def test_get_warping(sec_no_mat_and_mat):
     assert rect_mat.get_ej() == pytest.approx(5 / 6.0)
     assert rect_mat.get_ej(e_ref=2) == pytest.approx(5 / 12.0)
     assert rect_mat.get_ej(e_ref=dummy_mat) == pytest.approx(1 / 6.0)
+
+    # check gj
+    with pytest.raises(RuntimeError, match="get_j"):
+        rect_no_mat.get_gj()
+
+    assert rect_mat.get_gj() == pytest.approx(dummy_mat.shear_modulus / 6)
 
     # check sc
     x_se, y_se = rect_no_mat.get_sc()
