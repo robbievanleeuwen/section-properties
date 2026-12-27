@@ -23,6 +23,7 @@ from scipy.sparse.linalg import LinearOperator, spilu
 from shapely import Point, Polygon
 from shapely.strtree import STRtree
 
+import sectionproperties.analysis._warping as warping
 import sectionproperties.analysis.fea as fea
 import sectionproperties.analysis.plastic_section as sp_plastic
 import sectionproperties.analysis.solver as solver
@@ -449,10 +450,11 @@ class Section:
                     description=msg,
                     total=len(warping_section.elements),
                 )
-                row, col, data, f_torsion, c_torsion = (
-                    warping_section.assemble_torsion_entries(
-                        progress=progress, task=task
-                    )
+                row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
+                    elements=warping_section.elements,
+                    num_nodes=warping_section.num_nodes,
+                    progress=progress,
+                    task=task,
                 )
 
                 msg = f"[green]:white_check_mark: {self.num_nodes}x{self.num_nodes} "
@@ -460,18 +462,19 @@ class Section:
                 progress.update(task_id=task, description=msg)
                 progress.update(cast("TaskID", 0), advance=1)
             else:
-                row, col, data, f_torsion, c_torsion = (
-                    warping_section.assemble_torsion_entries()
+                row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
+                    elements=warping_section.elements,
+                    num_nodes=warping_section.num_nodes,
                 )
 
             # the iterative solver works on the Lagrangian multiplier matrix, the direct
-            # solver fixes a degree of freedom instead, see solver.WarpingSolver
+            # solver fixes a degree of freedom instead, see warping.WarpingSolver
             k_lg = (
-                solver.lagrangian_matrix(row=row, col=col, data=data, c=c_torsion)
+                warping.lagrangian_matrix(row=row, col=col, data=data, c=c_torsion)
                 if solver_type == "cgs"
                 else None
             )
-            warping_solver: solver.WarpingSolver | None = None
+            warping_solver: warping.WarpingSolver | None = None
 
             # ILU decomposition of stiffness matrices
             def ilu_decomp(
@@ -515,7 +518,7 @@ class Section:
                     )
                 elif solver_type == "direct":
                     # factorises the stiffness matrix, reused for the shear functions
-                    warping_solver = solver.WarpingSolver(
+                    warping_solver = warping.WarpingSolver(
                         row=row, col=col, data=data, c=c_torsion
                     )
                     omega = warping_solver.solve(f=f_torsion)
@@ -609,7 +612,7 @@ class Section:
                     if progress and task:
                         progress.update(task_id=task, advance=1)
                 else:
-                    direct_solver = cast("solver.WarpingSolver", warping_solver)
+                    direct_solver = cast("warping.WarpingSolver", warping_solver)
                     psi_shear = direct_solver.solve(f=f_psi)
 
                     if progress and task:
@@ -1051,10 +1054,11 @@ class Section:
                     description=msg,
                     total=len(warping_section.elements),
                 )
-                row, col, data, f_torsion, c_torsion = (
-                    warping_section.assemble_torsion_entries(
-                        progress=progress, task=task
-                    )
+                row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
+                    elements=warping_section.elements,
+                    num_nodes=warping_section.num_nodes,
+                    progress=progress,
+                    task=task,
                 )
 
                 msg = f"[green]:white_check_mark: {self.num_nodes}x{self.num_nodes} "
@@ -1062,18 +1066,19 @@ class Section:
                 progress.update(task_id=task, description=msg)
                 progress.update(cast("TaskID", 0), advance=1)
             else:
-                row, col, data, f_torsion, c_torsion = (
-                    warping_section.assemble_torsion_entries()
+                row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
+                    elements=warping_section.elements,
+                    num_nodes=warping_section.num_nodes,
                 )
 
             # the iterative solver works on the Lagrangian multiplier matrix, the direct
-            # solver fixes a degree of freedom instead, see solver.WarpingSolver
+            # solver fixes a degree of freedom instead, see warping.WarpingSolver
             k_lg = (
-                solver.lagrangian_matrix(row=row, col=col, data=data, c=c_torsion)
+                warping.lagrangian_matrix(row=row, col=col, data=data, c=c_torsion)
                 if solver_type == "cgs"
                 else None
             )
-            warping_solver: solver.WarpingSolver | None = None
+            warping_solver: warping.WarpingSolver | None = None
 
             # ILU decomposition of stiffness matrices
             def ilu_decomp(
@@ -1117,7 +1122,7 @@ class Section:
                     )
                 elif solver_type == "direct":
                     # factorises the stiffness matrix, reused for the shear functions
-                    warping_solver = solver.WarpingSolver(
+                    warping_solver = warping.WarpingSolver(
                         row=row, col=col, data=data, c=c_torsion
                     )
                     omega = warping_solver.solve(f=f_torsion)
@@ -1541,76 +1546,16 @@ class Section:
             Lagrangian multiplier stiffness matrix and torsion load vector (``k_lg``,
             ``f_torsion``)
         """
-        row, col, data, f_torsion, c_torsion = self.assemble_torsion_entries(
-            progress=progress, task=task
+        row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
+            elements=self.elements,
+            num_nodes=self.num_nodes,
+            progress=progress,
+            task=task,
         )
 
-        return solver.lagrangian_matrix(
+        return warping.lagrangian_matrix(
             row=row, col=col, data=data, c=c_torsion
         ), f_torsion
-
-    def assemble_torsion_entries(
-        self,
-        progress: Progress | None = None,
-        task: TaskID | None = None,
-    ) -> tuple[
-        npt.NDArray[np.int_],
-        npt.NDArray[np.int_],
-        npt.NDArray[np.float64],
-        npt.NDArray[np.float64],
-        npt.NDArray[np.float64],
-    ]:
-        """Assembles the entries of the warping stiffness matrix.
-
-        Assembles the warping stiffness matrix in COO format, without the Lagrangian
-        multiplier, together with the torsion load vector (``f_torsion``) and the
-        constraint vector (``c_torsion``) that removes the constant from the warping
-        function. Duplicate entries are not summed.
-
-        Args:
-            progress: Rich progress object
-            task: Rich task object
-
-        Returns:
-            Row indices, column indices and values of the stiffness matrix entries, the
-            torsion load vector and the constraint vector (``row``, ``col``, ``data``,
-            ``f_torsion``, ``c_torsion``)
-        """
-        # initialise variables
-        n_size = self.num_nodes  # size of matrix
-        row: list[int] = []  # list holding row indices
-        col: list[int] = []  # list holding column indices
-        data: list[float] = []  # list holding stiffness matrix entries
-        f_torsion = np.zeros(n_size)  # force vector array
-        c_torsion = np.zeros(n_size)  # constraint vector array
-
-        # loop through all elements in the mesh
-        for el in self.elements:
-            # determine number of nodes in the current element
-            n = len(el.node_ids)
-
-            # calculate the element stiffness matrix and torsion load vector
-            k_el, f_el, c_el = el.torsion_properties()
-
-            # assemble the torsion load vector
-            f_torsion[el.node_ids] += f_el
-            c_torsion[el.node_ids] += c_el
-
-            for node_id in el.node_ids:
-                row.extend([node_id] * n)
-            col.extend(list(el.node_ids) * n)
-            data.extend(k_el.flatten())
-
-            if progress and task:
-                progress.update(task_id=task, advance=1)
-
-        return (
-            np.array(row, dtype=int),
-            np.array(col, dtype=int),
-            np.array(data, dtype=float),
-            f_torsion,
-            c_torsion,
-        )
 
     def plot_mesh(
         self,

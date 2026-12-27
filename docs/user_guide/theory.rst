@@ -339,7 +339,12 @@ satisfies :math:`\textbf{C} \textbf{u} = 0`:
 
 where :math:`\tilde{\textbf{u}}` is the solution with the fixed degree of freedom. The
 torsion and both shear problems share :math:`\textbf{K}`, so it is factorised once and
-reused for all three, see :class:`~sectionproperties.analysis.solver.WarpingSolver`.
+reused for all three.
+
+The equation of the fixed degree of freedom is not solved. It is satisfied if and only
+if the load vector is in equilibrium, :math:`\sum \textbf{F} = 0`, which the direct
+solver checks for each load vector before it is solved. A load vector that is not in
+equilibrium raises an error, as a Lagrangian multiplier that is not small does.
 
 Calculation of Cross-Section Properties
 ---------------------------------------
