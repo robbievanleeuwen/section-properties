@@ -46,13 +46,14 @@ def test_super_t_girder_web_thickness(girder_type: int, t_w: float):
     web_slope = 10.556
     web_hyp = (1 + web_slope**2) ** 0.5
 
-    # sample the section just below the fillet, inside the web region
-    y = -(d_fillet + 50)
-    chord = LineString([(0, y), (1_000, y)]).intersection(geom.geom)
-    if isinstance(chord, MultiLineString):
-        half_thickness = max(seg.length for seg in chord.geoms)
-    else:
-        half_thickness = chord.length
-    thickness = half_thickness * web_slope / web_hyp
+    # sample the section just below the fillet and near the web bottom; both
+    # cuts sit inside the straight web region for every girder type
+    for y in (-(d_fillet + 50), -300):
+        chord = LineString([(0, y), (1_000, y)]).intersection(geom.geom)
+        if isinstance(chord, MultiLineString):
+            half_thickness = max(seg.length for seg in chord.geoms)
+        else:
+            half_thickness = chord.length
+        thickness = half_thickness * web_slope / web_hyp
 
-    assert thickness == pytest.approx(t_w, rel=5e-3)
+        assert thickness == pytest.approx(t_w, rel=0, abs=1e-6)

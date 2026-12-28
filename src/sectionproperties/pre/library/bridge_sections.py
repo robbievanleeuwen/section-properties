@@ -86,7 +86,7 @@ def super_t_girder_section(
     # Some geometrics of the slope
     web_hyp = np.sqrt(1 + web_slope**2)
     web_horiz = t_w * web_hyp / web_slope
-    x_fillet = w_nom / 2 - d_fillet * 1 / web_hyp
+    x_fillet = w_nom / 2 - d_fillet / web_slope
 
     # initialise points variable
     points: list[tuple[float, float]] = []
