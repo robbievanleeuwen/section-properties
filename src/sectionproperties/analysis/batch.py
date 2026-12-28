@@ -270,7 +270,7 @@ def geometric_properties(
 
 def torsion_properties(
     batch: ElementBatch,
-    elastic_modulus: npt.NDArray[np.float64],
+    modulus: npt.NDArray[np.float64],
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Calculates the warping stiffness matrix and torsion load vector per element.
 
@@ -279,13 +279,14 @@ def torsion_properties(
 
     Args:
         batch: Shape function data for the mesh
-        elastic_modulus: Elastic modulus of every element, of size ``[n_el]``
+        modulus: Modulus that weights every element, of size ``[n_el]``: the
+            elastic modulus, or the shear modulus for the torsional rigidity
 
     Returns:
         Element stiffness matrices (``[n_el x 6 x 6]``), element torsion load
         vectors (``[n_el x 6]``) and element constraint vectors (``[n_el x 6]``)
     """
-    w = batch.weights * elastic_modulus[:, None]
+    w = batch.weights * modulus[:, None]
     b2d = batch.strain_matrix_2d()
 
     # every Gauss point contributes two rows of the flattened strain matrix
@@ -563,6 +564,7 @@ def element_stress(
     psi_shear: npt.NDArray[np.float64],
     phi_shear: npt.NDArray[np.float64],
     delta_s: float,
+    torsion_modulus: npt.NDArray[np.float64] | None = None,
 ) -> ElementStress:
     """Calculates the nodal stresses of every element for a specified loading.
 
@@ -588,12 +590,15 @@ def element_stress(
         i11: Second moment of area about the principal 11-axis
         i22: Second moment of area about the principal 22-axis
         phi: Principal bending axis angle
-        j: St. Venant torsion constant
+        j: Torsion constant weighted by the torsion modulus
         nu: Effective Poisson's ratio for the cross-section
         omega: Values of the warping function at every node of the mesh
         psi_shear: Values of the psi shear function at every node of the mesh
         phi_shear: Values of the phi shear function at every node of the mesh
         delta_s: Cross-section shear factor
+        torsion_modulus: Modulus of every element for the torsion stress only, of
+            size ``[n_el]``. Supply the shear modulus with the corresponding ``j``
+            and ``omega``. Defaults to the elastic modulus.
 
     Returns:
         The nodal stresses of every element
@@ -637,8 +642,12 @@ def element_stress(
 
         if mzz != 0:
             b_omega = np.matmul(b2d, omega[batch.node_ids][:, :, None]).reshape(shape)
+            t_mod = elastic_modulus if torsion_modulus is None else torsion_modulus
             torsion = (
-                e_mod[:, :, None] * mzz / j * (b_omega - np.stack((ny, -nx), axis=-1))
+                t_mod[:, None, None]
+                * mzz
+                / j
+                * (b_omega - np.stack((ny, -nx), axis=-1))
             )
 
         if vx != 0:

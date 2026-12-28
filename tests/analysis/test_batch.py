@@ -94,15 +94,22 @@ def test_geometric_properties_match(composite: bool) -> None:
 
 
 @pytest.mark.parametrize("composite", [False, True])
-def test_torsion_properties_match(composite: bool) -> None:
+@pytest.mark.parametrize("use_shear_modulus", [False, True])
+def test_torsion_properties_match(composite: bool, use_shear_modulus: bool) -> None:
     """Batch torsion matrices and vectors equal the element-wise results."""
     section = build_section(composite=composite)
-    coords, node_ids, elastic_modulus = element_arrays(section)
+    coords, node_ids, modulus = element_arrays(section)
     element_batch = batch.build_batch(coords=coords, node_ids=node_ids)
 
-    k_el, f_el, c_el = batch.torsion_properties(element_batch, elastic_modulus)
+    if use_shear_modulus:
+        modulus = np.array([el.material.shear_modulus for el in section.elements])
 
-    expected = [el.torsion_properties() for el in section.elements]
+    k_el, f_el, c_el = batch.torsion_properties(element_batch, modulus)
+
+    expected = [
+        el.torsion_properties(use_shear_modulus=use_shear_modulus)
+        for el in section.elements
+    ]
     assert_close(k_el, np.array([item[0] for item in expected]))
     assert_close(f_el, np.array([item[1] for item in expected]))
     assert_close(c_el, np.array([item[2] for item in expected]))
@@ -131,9 +138,15 @@ def test_shear_load_vectors_match(composite: bool) -> None:
     assert_close(f_phi, np.array([item[1] for item in expected]))
 
 
-@pytest.mark.parametrize("composite", [False, True])
-def test_element_stress_matches(composite: bool) -> None:
-    """Batch element stresses equal the element-wise results."""
+@pytest.mark.parametrize(
+    ("composite", "use_shear_modulus"), [(False, False), (True, False), (True, True)]
+)
+def test_element_stress_matches(composite: bool, use_shear_modulus: bool) -> None:
+    """Batch element stresses equal the element-wise results.
+
+    A composite section takes its torsion stress from the shear modulus weighted
+    torsion solution.
+    """
     section = build_section(composite=composite)
     section.calculate_geometric_properties()
     section.calculate_warping_properties()
@@ -159,6 +172,15 @@ def test_element_stress_matches(composite: bool) -> None:
         nu = 0.0
 
     omega = section.section_props.omega
+    torsion_modulus = None
+
+    if use_shear_modulus:
+        j = section.get_gj()
+        omega = section.section_props.omega_g
+        torsion_modulus = np.array(
+            [el.material.shear_modulus for el in section.elements]
+        )
+
     psi_shear = section.section_props.psi_shear
     phi_shear = section.section_props.phi_shear
     delta_s = section.section_props.delta_s
@@ -196,6 +218,7 @@ def test_element_stress_matches(composite: bool) -> None:
         omega=omega,
         psi_shear=psi_shear,
         phi_shear=phi_shear,
+        torsion_modulus=torsion_modulus,
         **actions,
         **properties,
     )
@@ -208,6 +231,7 @@ def test_element_stress_matches(composite: bool) -> None:
             omega=omega[el.node_ids],
             psi_shear=psi_shear[el.node_ids],
             phi_shear=phi_shear[el.node_ids],
+            use_shear_modulus=use_shear_modulus,
             **actions,
             **properties,
         )
