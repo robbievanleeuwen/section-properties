@@ -49,7 +49,7 @@ def circular_hollow_section(
             circular_hollow_section(d=48, t=3.2, n=64).plot_geometry()
     """
     # ensure the walls do not overlap
-    sp_utils.check_walls(d - 2 * t)
+    solid = sp_utils.walls_meet(d - 2 * t, size=d)
 
     points_inner: list[tuple[float, float]] = []
     points_outer: list[tuple[float, float]] = []
@@ -69,7 +69,7 @@ def circular_hollow_section(
         points_outer.append((x_outer, y_outer))
         points_inner.append((x_inner, y_inner))
 
-    inner_circle = Polygon(points_inner)
+    inner_circle = Polygon([] if solid else points_inner)
     outer_circle = Polygon(points_outer)
     poly_sub = outer_circle - inner_circle
 
@@ -122,7 +122,7 @@ def elliptical_hollow_section(
             elliptical_hollow_section(d_x=50, d_y=25, t=2, n=64).plot_geometry()
     """
     # ensure the walls do not overlap
-    sp_utils.check_walls(d_x - 2 * t, d_y - 2 * t)
+    solid = sp_utils.walls_meet(d_x - 2 * t, d_y - 2 * t, size=max(d_x, d_y))
 
     points_inner: list[tuple[float, float]] = []
     points_outer: list[tuple[float, float]] = []
@@ -143,7 +143,7 @@ def elliptical_hollow_section(
         points_inner.append((x_inner, y_inner))
 
     outer_polygon = Polygon(points_outer)
-    inner_polygon = Polygon(points_inner)
+    inner_polygon = Polygon([] if solid else points_inner)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
@@ -217,7 +217,7 @@ def rectangular_hollow_section(
         t_w = t
 
     # ensure the walls do not overlap
-    sp_utils.check_walls(d - 2 * t, b - 2 * t_w)
+    solid = sp_utils.walls_meet(d - 2 * t, b - 2 * t_w, size=max(d, b))
 
     # calculate internal radius
     if r_in is None:
@@ -246,7 +246,7 @@ def rectangular_hollow_section(
     )
 
     outer_polygon = Polygon(points_outer)
-    inner_polygon = Polygon(points_inner)
+    inner_polygon = Polygon([] if solid else points_inner)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
@@ -327,26 +327,25 @@ def polygon_hollow_section(
     a_in = a_out - t
 
     # ensure the walls do not overlap
-    sp_utils.check_walls(a_in)
+    solid = sp_utils.walls_meet(a_in, size=d)
+    a_in = 0.0 if solid else a_in
 
     # determine side length for outer & inner faces neglecting radii
     side_length_out = d * np.sin(alpha / 2)
     side_length_in = a_in / a_out * side_length_out
-
-    # check limit on internal radii, if exceeded then radii merge to circle
-    if r_in > a_in:
-        r_in = a_in
 
     # calculate external radius, if r_in is zero, r_out also is zero
     if r_in == 0:
         r_out = 0.0
         n_r = 1
     else:
+        # check limit on internal radii, if exceeded then radii merge to circle
+        r_in = min(r_in, a_in)
         r_out = r_in + t
 
     # equivalent side length of half the corner radii triangular segment
     c_out = r_out * (side_length_out / 2) / a_out
-    c_in = r_in * (side_length_in / 2) / a_in
+    c_in = 0.0 if solid else r_in * (side_length_in / 2) / a_in
 
     # determine straight side length between corner radii (if present)
     side_length_straight_out = side_length_out - (2 * c_out)
@@ -375,6 +374,10 @@ def polygon_hollow_section(
         outer_base_points.append((x_outer, y_outer))
         inner_base_points.append((x_inner, y_inner))
 
+    # if solid, the outer radii merge to a circle and the last point is the next first
+    if solid and n_r > 1:
+        outer_base_points.pop()
+
     for i in range(n_sides):
         for point in outer_base_points:
             point_new = sp_utils.rotate(point, alpha * i + rot)
@@ -385,7 +388,7 @@ def polygon_hollow_section(
             inner_points.append(point_new)
 
     outer_polygon = Polygon(outer_points)
-    inner_polygon = Polygon(inner_points)
+    inner_polygon = Polygon([] if solid else inner_points)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
@@ -1554,15 +1557,16 @@ def box_girder_section(
     inner_points.append((x_c + 0.5 * b_t + x_top - web_x, d - t_ft))
     inner_points.append((x_c - 0.5 * b_t - x_top + web_x, d - t_ft))
 
-    # ensure the walls do not overlap, at the bottom and at the top
-    sp_utils.check_walls(
-        d - t_ft - t_fb,
-        inner_points[1][0] - inner_points[0][0],
-        inner_points[2][0] - inner_points[3][0],
-    )
+    # ensure the walls do not overlap; where the webs just meet, form a single point
+    size = max(d, b_t, b_b)
+    solid = sp_utils.walls_meet(d - t_ft - t_fb, size=size)
+
+    for i, j in ((0, 1), (3, 2)):
+        if sp_utils.walls_meet(inner_points[j][0] - inner_points[i][0], size=size):
+            inner_points[i] = inner_points[j] = (x_c, inner_points[i][1])
 
     outer_polygon = Polygon(outer_points)
-    inner_polygon = Polygon(inner_points)
+    inner_polygon = Polygon([] if solid else inner_points)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):

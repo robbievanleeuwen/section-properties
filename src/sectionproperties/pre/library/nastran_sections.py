@@ -604,6 +604,7 @@ def nastran_dbox(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the dimensions are invalid, or any walls touch
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -631,6 +632,13 @@ def nastran_dbox(
         or not (dim_3 + 0.5 * dim_5) < (dim_1 - dim_6)
         or not (dim_7 + dim_8) < dim_2
         or not (dim_9 + dim_10) < dim_2
+        or sp_utils.walls_meet(
+            dim_3 - 0.5 * dim_5 - dim_4,
+            dim_1 - dim_6 - dim_3 - 0.5 * dim_5,
+            dim_2 - dim_7 - dim_8,
+            dim_2 - dim_9 - dim_10,
+            size=max(dim_1, dim_2),
+        )
     ):
         msg = "Invalid geometry specified."
         raise ValueError(msg)

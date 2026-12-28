@@ -5,19 +5,31 @@ from __future__ import annotations
 import numpy as np
 
 
-def check_walls(*widths: float) -> None:
-    """Checks that the walls of a hollow section do not overlap.
+def walls_meet(*widths: float, size: float) -> bool:
+    """Checks the clear distances between opposite walls of a section.
+
+    A distance within round-off of zero is taken as walls that just meet. The tolerance
+    is relative to the size of the section, but not smaller than the precision to which
+    the points of a geometry are rounded.
 
     Args:
         widths: Clear distances between opposite walls
+        size: Largest dimension of the section
 
     Raises:
-        ValueError: If any of the distances is negative
+        ValueError: If the walls overlap
+
+    Returns:
+        ``True`` if any pair of walls just meets
     """
-    if any(width < 0 for width in widths):
+    tol = 1e-12 * max(size, 1.0)
+
+    if any(width < -tol for width in widths):
         msg = "Invalid geometry specified, the walls of the hollow section are too "
         msg += "thick and overlap."
         raise ValueError(msg)
+
+    return any(width <= tol for width in widths)
 
 
 def draw_radius(

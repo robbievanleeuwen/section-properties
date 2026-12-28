@@ -1834,8 +1834,10 @@ def double_lift_core_b(
         a: Door opening width
         dia_bar: Diameter of the reinforcing bars, used for calculating bar placement
         area_bar: Area of the reinforcing bars
-        spacing: Maximum spacing of the reinforcement bars, the calculated spacing is
-            equal to ``ceil(extent / spacing) + 1``
+        spacing: Maximum spacing of the reinforcement bars along each exposed run of
+            wall, the number of bars in a run is equal to
+            ``ceil(extent / spacing) + 1``. The bars on either side of the central wall
+            can be further apart
         cover: Clear cover to the reinforcing bars
         double: If set to ``True``, provides two layers of reinforcement to the wall. If
             set to ``False``, provides a single central layer of reinforcement to the
