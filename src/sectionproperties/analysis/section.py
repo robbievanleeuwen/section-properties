@@ -158,7 +158,7 @@ class Section:
 
             # add element to relevant MaterialGroup
             for group in self.material_groups:
-                if material is group.material:
+                if material == group.material:
                     group.add_element(element=new_element)
                     break
 
@@ -367,6 +367,71 @@ class Section:
         else:
             calculate_geom()  # calculate geometric properties
 
+    def _centred_section(self) -> Section:
+        """Shift only the element coordinates to the elastic centroid for analysis."""
+        section = Section(geometry=self.geometry)
+        cx, cy = self.get_c()
+        for el in section.elements:
+            el.coords[0, :] -= cx
+            el.coords[1, :] -= cy
+
+        return section
+
+    def _reset_torsion(self) -> None:
+        """Invalidate both torsion solutions before a new analysis."""
+        self.section_props.j = None
+        self.section_props.omega = None
+        self.section_props.gj = None
+        self.section_props.omega_g = None
+
+    def _calculate_gj(
+        self,
+        warping_section: Section,
+        solver_type: str,
+        progress: Progress | None,
+    ) -> None:
+        """Calculate the physical torsion solution about the elastic centroid."""
+        if not self.is_composite():
+            return
+
+        props = self.section_props
+        material = self.materials[0]
+        if all(m.poissons_ratio == material.poissons_ratio for m in self.materials):
+            # G/E is constant, so the two systems have the same solution.
+            props.gj = self.get_ej() / (2 * (1 + material.poissons_ratio))
+            props.omega_g = props.omega
+            return
+
+        task = None
+        if progress:
+            task = progress.add_task(
+                "[red]Calculating torsional rigidity", total=len(self.elements) + 1
+            )
+
+        k_lg, f_g, c_g = warping_section._assemble_torsion(
+            use_shear_modulus=True, progress=progress, task=task
+        )
+        if solver_type == "cgs":
+            precond = LinearOperator(
+                (self.num_nodes + 1, self.num_nodes + 1), spilu(k_lg).solve
+            )
+            omega_g = solver.solve_cgs_lagrange(k_lg=k_lg, f=f_g, m=precond)
+        else:
+            omega_g = solver.solve_direct_lagrange(k_lg=k_lg, f=f_g)
+
+        # Tri6 interpolates x**2 + y**2 exactly on straight-sided triangles.
+        # Since c_g[i] = integral(G N_i dA), its dot product with the squared
+        # nodal radii gives the G-weighted polar moment about the same pole.
+        xy = self.mesh_nodes - self.get_c()
+        polar_g = c_g @ np.sum(xy**2, axis=1)
+        props.gj = polar_g - omega_g.dot(f_g)
+        props.omega_g = omega_g
+
+        if progress and task is not None:
+            progress.update(
+                task, advance=1, description="[green]Torsional rigidity calculated"
+            )
+
     def calculate_warping_properties(
         self,
         solver_type: str = "direct",
@@ -388,7 +453,9 @@ class Section:
 
         Note:
             If materials are specified, the values calculated for the torsion constant,
-            warping constant and shear areas are elastic modulus weighted.
+            warping constant and shear areas are elastic modulus weighted. The
+            torsional rigidity returned by :meth:`get_gj` uses the shear modulus.
+            Different Poisson's ratios require one additional torsion solve.
 
         Warning:
             The geometric properties must be calculated prior to the calculation of the
@@ -414,6 +481,8 @@ class Section:
             err = "Calculate geometric properties before performing a warping analysis."
             raise RuntimeError(err)
 
+        self._reset_torsion()
+
         # check if any geometry are disjoint
         if isinstance(self.geometry, sp_geom.CompoundGeometry):
             polygons = [sec_geom.geom for sec_geom in self.geometry.geoms]
@@ -426,18 +495,7 @@ class Section:
                 msg += "analysis.html#warping-analysis for more information."
                 warnings.warn(msg, stacklevel=1)
 
-        # create a new Section with the origin shifted to the centroid for calculation
-        # of the warping properties such that the Lagrangian multiplier approach can be
-        # utilised
-        warping_section = Section(geometry=self.geometry)
-
-        # shift the coordinates of each element
-        # N.B. the mesh class attribute remains unshifted!
-        cx, cy = self.get_c()
-
-        for el in warping_section.elements:
-            el.coords[0, :] -= cx
-            el.coords[1, :] -= cy
+        warping_section = self._centred_section()
 
         # entire warping analysis is contained in following definition
         def warping_analysis(progress: Progress | None = None) -> None:
@@ -863,6 +921,7 @@ class Section:
 
             with Live(progress_table, refresh_per_second=10) as live:
                 warping_analysis(progress=progress)
+                self._calculate_gj(warping_section, solver_type, progress)
 
                 msg = "[bold green]:white_check_mark: Warping analysis completed"
                 progress.update(task_id=total_task, description=msg)
@@ -873,6 +932,7 @@ class Section:
             print()
         else:
             warping_analysis()
+            self._calculate_gj(warping_section, solver_type, None)
 
     def calculate_frame_properties(
         self,
@@ -899,7 +959,9 @@ class Section:
 
         Note:
             If materials are specified, the values calculated for the moments of area
-            and the torsion constant are elastic modulus weighted.
+            and the torsion constant are elastic modulus weighted. Use
+            :meth:`get_gj` after this analysis to obtain the torsional rigidity.
+            Different Poisson's ratios require one additional torsion solve.
 
         .. admonition:: Warping Properties
 
@@ -924,7 +986,7 @@ class Section:
             self.section_props.ixx_c = 0.0
             self.section_props.iyy_c = 0.0
             self.section_props.ixy_c = 0.0
-            self.section_props.j = 0.0
+            self._reset_torsion()
             self.section_props.phi = 0.0
 
             if progress:
@@ -1009,19 +1071,9 @@ class Section:
         else:
             calculate_geom()  # calculate geometric properties
 
-        # entire warping analysis is contained in following definition
+        warping_section = self._centred_section()
+
         def warping_analysis(progress: Progress | None = None) -> None:
-            # create a new Section with the origin shifted to the centroid for
-            # calculation of the warping properties
-            warping_section = Section(geometry=self.geometry)
-
-            # shift the coordinates of each element N.B. the mesh class attribute
-            # remains unshifted
-            cx, cy = self.get_c()
-            for el in warping_section.elements:
-                el.coords[0, :] -= cx
-                el.coords[1, :] -= cy
-
             # assemble stiffness matrix and load vector for warping function
             if progress:
                 msg = f"[red]Assembling {self.num_nodes}x{self.num_nodes} stiffness "
@@ -1131,6 +1183,7 @@ class Section:
 
             with Live(progress_table, refresh_per_second=10) as live:
                 warping_analysis(progress=progress)
+                self._calculate_gj(warping_section, solver_type, progress)
 
                 msg = "[bold green]:white_check_mark: Warping analysis completed"
                 progress.update(task_id=total_task, description=msg)
@@ -1141,6 +1194,7 @@ class Section:
             print()
         else:
             warping_analysis()
+            self._calculate_gj(warping_section, solver_type, None)
 
         # check all properties were calculated
         if (
@@ -1323,7 +1377,8 @@ class Section:
             cx, cy = self.get_c()
             phi = self.get_phi()
 
-            if self.is_composite():
+            composite = self.is_composite()
+            if composite:
                 ea = self.get_ea()
                 ixx, iyy, ixy = self.get_eic()
                 i11, i22 = self.get_eip()
@@ -1333,15 +1388,16 @@ class Section:
                 i11, i22 = self.get_ip()
 
             if warping:
-                if self.is_composite():
-                    j = self.get_ej()
+                if composite:
+                    j = self.get_gj()
+                    omega = self.section_props.omega_g
                     nu = self.get_nu_eff()
                 else:
                     j = self.get_j()
+                    omega = self.section_props.omega
                     nu = 0.0
 
                 delta_s = self.section_props.delta_s
-                omega = self.section_props.omega
                 psi_shear = self.section_props.psi_shear
                 phi_shear = self.section_props.phi_shear
 
@@ -1411,6 +1467,7 @@ class Section:
                         psi_shear=psi_shear_el,
                         phi_shear=phi_shear_el,
                         delta_s=delta_s,
+                        use_shear_modulus=composite,
                     )
 
                     # add stresses to global vectors
@@ -1500,7 +1557,18 @@ class Section:
             Lagrangian multiplier stiffness matrix and torsion load vector (``k_lg``,
             ``f_torsion``)
         """
-        # initialise variables
+        k_lg, f_torsion, _ = self._assemble_torsion(
+            use_shear_modulus=False, progress=progress, task=task
+        )
+        return k_lg, f_torsion
+
+    def _assemble_torsion(
+        self,
+        use_shear_modulus: bool,
+        progress: Progress | None = None,
+        task: TaskID | None = None,
+    ) -> tuple[csc_matrix, npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+        """Assemble the augmented system and retain the weighted area integrals."""
         n_size = self.num_nodes  # size of matrix
         row: list[float] = []  # list holding row indices
         col: list[float] = []  # list holding column indices
@@ -1514,7 +1582,9 @@ class Section:
             n = len(el.node_ids)
 
             # calculate the element stiffness matrix and torsion load vector
-            k_el, f_el, c_el = el.torsion_properties()
+            k_el, f_el, c_el = el.torsion_properties(
+                use_shear_modulus=use_shear_modulus
+            )
 
             # assemble the torsion load vector
             f_torsion[el.node_ids] += f_el
@@ -1543,7 +1613,7 @@ class Section:
             (data, (row, col)), shape=(n_size + 1, n_size + 1), dtype=float
         )
 
-        return csc_matrix(k_lg, dtype=float), f_torsion
+        return csc_matrix(k_lg, dtype=float), f_torsion, c_torsion
 
     def plot_mesh(
         self,
@@ -1787,6 +1857,8 @@ class Section:
         cmap: str = "viridis",
         alpha: float = 0.2,
         with_lines: bool = True,
+        *,
+        use_shear_modulus: bool = False,
         **kwargs: Any,
     ) -> matplotlib.axes.Axes:
         r"""Plots the warping function over the mesh.
@@ -1799,15 +1871,23 @@ class Section:
                 Defaults to ``0.2``.
             with_lines: If set to True, contour lines are displayed.  Defaults to
                 ``True``.
+            use_shear_modulus: Plot the torsional warping function used for ``GJ``
+                instead of the default field used for ``EJ``. Both are identical for
+                a common Poisson's ratio.
             kwargs: Passed to :func:`~sectionproperties.post.post.plotting_context`
 
         Raises:
-            RuntimeError: If a warping analysis has not been performed
+            RuntimeError: If a frame or warping analysis has not been performed
 
         Returns:
             Matplotlib axes object
         """
-        if self.section_props.omega is None:
+        omega = (
+            self.section_props.omega_g
+            if use_shear_modulus and self.is_composite()
+            else self.section_props.omega
+        )
+        if omega is None:
             msg = "Perform a warping analysis before plotting the warping function."
             raise RuntimeError(msg)
 
@@ -1827,14 +1907,14 @@ class Section:
             if with_lines:
                 ax.tricontour(  # pyright: ignore
                     triang,
-                    self.section_props.omega,
+                    omega,
                     colors="k",
                     levels=level,
                 )
 
             ax.tricontourf(  # pyright: ignore
                 triang,
-                self.section_props.omega,
+                omega,
                 cmap=cmap,
                 levels=level,
             )
@@ -2700,9 +2780,9 @@ class Section:
         warping function.
 
         Note:
-            If materials have different Poisson's ratios, converting ``EJ`` to
-            torsional rigidity ``GJ`` using the effective moduli is generally an
-            approximation. See :ref:`composite torsion <label-composite-torsion>`.
+            Use :meth:`get_gj` for the torsional rigidity. Converting ``EJ`` using
+            the effective moduli is generally approximate when Poisson's ratios
+            differ. See :ref:`composite torsion <label-composite-torsion>`.
 
         Args:
             e_ref: Reference elastic modulus or material. Defaults to ``1.0``.
@@ -2729,6 +2809,30 @@ class Section:
             raise RuntimeError(msg)
 
         return self.section_props.j / e_ref
+
+    def get_gj(self) -> float:
+        """Returns the Saint-Venant torsional rigidity of a composite section.
+
+        The torsion analysis uses each material's shear modulus. For a transformed
+        torsion constant, divide the result by a reference shear modulus.
+
+        Returns:
+            Torsional rigidity ``GJ`` in units of force times length squared.
+
+        Raises:
+            RuntimeError: If material properties have not been applied or neither
+                a frame nor a warping analysis has been performed
+        """
+        if not self.is_composite():
+            msg = "Apply material properties to obtain GJ or use get_j() for a "
+            msg += "geometric analysis."
+            raise RuntimeError(msg)
+
+        if self.section_props.gj is None:
+            msg = "Conduct a frame or warping analysis."
+            raise RuntimeError(msg)
+
+        return self.section_props.gj
 
     def get_sc(self) -> tuple[float, float]:
         """Returns the cross-section centroidal shear centre (elasticity).
@@ -3342,7 +3446,8 @@ class Section:
         # get relevant section properties
         cx, cy = self.get_c()
 
-        if self.is_composite():
+        composite = self.is_composite()
+        if composite:
             ixx, iyy, ixy = self.get_eic()
             i11, i22 = self.get_eip()
         else:
@@ -3350,15 +3455,16 @@ class Section:
             i11, i22 = self.get_ip()
 
         if warping:
-            if self.is_composite():
-                j = self.get_ej()
+            if composite:
+                j = self.get_gj()
+                omega = self.section_props.omega_g
                 nu = self.get_nu_eff()
             else:
                 j = self.get_j()
+                omega = self.section_props.omega
                 nu = 0.0
 
             delta_s = self.section_props.delta_s
-            omega = self.section_props.omega
             psi_shear = self.section_props.psi_shear
             phi_shear = self.section_props.phi_shear
 
@@ -3379,7 +3485,7 @@ class Section:
             phi_shear = np.zeros(shape=self.num_nodes)
 
         sect_prop = {
-            "ea": self.get_ea() if self.is_composite() else self.get_area(),
+            "ea": self.get_ea() if composite else self.get_area(),
             "cx": cx,
             "cy": cy,
             "ixx": ixx,
@@ -3414,6 +3520,7 @@ class Section:
                     p=pt,
                     **action,
                     **sect_prop,
+                    use_shear_modulus=composite,
                     omega=omega_el,
                     psi_shear=psi_shear_el,
                     phi_shear=phi_shear_el,
@@ -3432,6 +3539,7 @@ class Section:
                             p=pt,
                             **action,
                             **sect_prop,
+                            use_shear_modulus=composite,
                             omega=omega_el,
                             psi_shear=psi_shear_el,
                             phi_shear=phi_shear_el,
