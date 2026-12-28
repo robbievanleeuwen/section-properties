@@ -94,15 +94,22 @@ def test_geometric_properties_match(composite: bool) -> None:
 
 
 @pytest.mark.parametrize("composite", [False, True])
-def test_torsion_properties_match(composite: bool) -> None:
+@pytest.mark.parametrize("use_shear_modulus", [False, True])
+def test_torsion_properties_match(composite: bool, use_shear_modulus: bool) -> None:
     """Batch torsion matrices and vectors equal the element-wise results."""
     section = build_section(composite=composite)
-    coords, node_ids, elastic_modulus = element_arrays(section)
+    coords, node_ids, modulus = element_arrays(section)
     element_batch = batch.build_batch(coords=coords, node_ids=node_ids)
 
-    k_el, f_el, c_el = batch.torsion_properties(element_batch, elastic_modulus)
+    if use_shear_modulus:
+        modulus = np.array([el.material.shear_modulus for el in section.elements])
 
-    expected = [el.torsion_properties() for el in section.elements]
+    k_el, f_el, c_el = batch.torsion_properties(element_batch, modulus)
+
+    expected = [
+        el.torsion_properties(use_shear_modulus=use_shear_modulus)
+        for el in section.elements
+    ]
     assert_close(k_el, np.array([item[0] for item in expected]))
     assert_close(f_el, np.array([item[1] for item in expected]))
     assert_close(c_el, np.array([item[2] for item in expected]))

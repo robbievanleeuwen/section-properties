@@ -270,7 +270,7 @@ def geometric_properties(
 
 def torsion_properties(
     batch: ElementBatch,
-    elastic_modulus: npt.NDArray[np.float64],
+    modulus: npt.NDArray[np.float64],
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
     """Calculates the warping stiffness matrix and torsion load vector per element.
 
@@ -279,13 +279,14 @@ def torsion_properties(
 
     Args:
         batch: Shape function data for the mesh
-        elastic_modulus: Elastic modulus of every element, of size ``[n_el]``
+        modulus: Modulus that weights every element, of size ``[n_el]``: the
+            elastic modulus, or the shear modulus for the torsional rigidity
 
     Returns:
         Element stiffness matrices (``[n_el x 6 x 6]``), element torsion load
         vectors (``[n_el x 6]``) and element constraint vectors (``[n_el x 6]``)
     """
-    w = batch.weights * elastic_modulus[:, None]
+    w = batch.weights * modulus[:, None]
     b2d = batch.strain_matrix_2d()
 
     # every Gauss point contributes two rows of the flattened strain matrix
