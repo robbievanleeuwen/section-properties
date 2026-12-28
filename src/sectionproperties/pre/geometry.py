@@ -2830,7 +2830,9 @@ def origin_coordinates(
     elif origin == "centroid":
         point = geom.centroid
     else:
-        point = box(*geom.bounds).centroid
+        x_min, y_min, x_max, y_max = geom.bounds
+
+        return (x_min + x_max) / 2, (y_min + y_max) / 2
 
     return point.x, point.y
 

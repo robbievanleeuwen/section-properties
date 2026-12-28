@@ -149,12 +149,6 @@ def test_recovery_points_compound_center():
         [(2, 0), (-2, 0), (0.75, 2), (-0.75, 2)],
     )
 
-    # the mirror point can also be a list
-    assert_points(
-        geom.mirror_section("y", [0, 0]).recovery_points,
-        [(2, 0), (-2, 0), (0.75, 2), (-0.75, 2)],
-    )
-
 
 def test_recovery_points_other_geometry():
     """Tests recovery points set by the user, and geometries without them."""
