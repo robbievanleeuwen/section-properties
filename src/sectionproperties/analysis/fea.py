@@ -321,15 +321,27 @@ class Tri6:
 
     def torsion_properties(
         self,
+        *,
+        use_shear_modulus: bool = False,
     ) -> tuple[
         npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]
     ]:
         """Calculates the element warping stiffness matrix and the torsion load vector.
 
+        Args:
+            use_shear_modulus: Weight the stiffness, load and constraint by the shear
+                modulus instead of the elastic modulus. Defaults to ``False``.
+
         Returns:
             Element stiffness matrix ``k_el``, element torsion load vector ``f_el``
             and element constraint vector ``c_el``
         """
+        modulus = (
+            self.material.shear_modulus
+            if use_shear_modulus
+            else self.material.elastic_modulus
+        )
+
         # initialise stiffness matrix and load vector
         k_el = np.zeros(shape=(6, 6), dtype=float)
         f_el = np.zeros(shape=6, dtype=float)
@@ -343,7 +355,7 @@ class Tri6:
             # jacobian and global coordinates
             n, b, j, nx, ny = shape_function(coords=self.coords, gauss_point=gp)
 
-            weight = gp[0] * j * self.material.elastic_modulus
+            weight = gp[0] * j * modulus
 
             # calculated modulus weighted stiffness matrix and load vector
             k_el, f_el, c_el = _assemble_torsion(k_el, f_el, c_el, n, b, weight, nx, ny)
@@ -568,6 +580,8 @@ class Tri6:
         psi_shear: npt.NDArray[np.float64],
         phi_shear: npt.NDArray[np.float64],
         delta_s: float,
+        *,
+        use_shear_modulus: bool = False,
     ) -> tuple[
         npt.NDArray[np.float64],
         npt.NDArray[np.float64],
@@ -602,12 +616,14 @@ class Tri6:
             i11: Second moment of area about the principal 11-axis
             i22: Second moment of area about the principal 22-axis
             phi: Principal bending axis angle
-            j: St. Venant torsion constant
+            j: Torsion constant weighted by the selected modulus
             nu: Effective Poisson's ratio for the cross-section
             omega: Values of the warping function at the element nodes
             psi_shear: Values of the psi shear function at the element nodes
             phi_shear: Values of the phi shear function at the element nodes
             delta_s: Cross-section shear factor
+            use_shear_modulus: Use the shear modulus for torsion only. Supply the
+                corresponding ``j`` and ``omega``. Defaults to ``False``.
 
         Returns:
             Tuple containing element stresses and integration weights
@@ -619,6 +635,12 @@ class Tri6:
             :math:`\sigma_{zy,vy}`, :math:`w_i`)
         """
         n_points: int = 6
+
+        torsion_modulus = (
+            self.material.shear_modulus
+            if use_shear_modulus
+            else self.material.elastic_modulus
+        )
 
         # calculate axial stress
         sig_zz_n = n * np.ones(n_points) * self.material.elastic_modulus / ea
@@ -665,10 +687,7 @@ class Tri6:
 
             if mzz != 0:
                 sig_zxy_mzz_gp[i, :] = (
-                    self.material.elastic_modulus
-                    * mzz
-                    / j
-                    * (b.dot(omega) - np.array([ny, -nx]))
+                    torsion_modulus * mzz / j * (b.dot(omega) - np.array([ny, -nx]))
                 )
 
             if vx != 0:
@@ -740,6 +759,8 @@ class Tri6:
         psi_shear: npt.NDArray[np.float64],
         phi_shear: npt.NDArray[np.float64],
         delta_s: float,
+        *,
+        use_shear_modulus: bool = False,
     ) -> tuple[float, float, float]:
         r"""Calculates the stress at a point resulting from a specified loading.
 
@@ -763,12 +784,14 @@ class Tri6:
             i11: Second moment of area about the principal 11-axis
             i22: Second moment of area about the principal 22-axis
             phi: Principal bending axis angle
-            j: St. Venant torsion constant
+            j: Torsion constant weighted by the selected modulus
             nu: Effective Poisson's ratio for the cross-section
             omega: Values of the warping function at the element nodes
             psi_shear: Values of the psi shear function at the element nodes
             phi_shear: Values of the phi shear function at the element nodes
             delta_s: Cross-section shear factor
+            use_shear_modulus: Use the shear modulus for torsion only. Supply the
+                corresponding ``j`` and ``omega``. Defaults to ``False``.
 
         Returns:
             Tuple containing stress values at point ``p`` (:math:`\sigma_{zz}`,
@@ -812,6 +835,7 @@ class Tri6:
             psi_shear=psi_shear,
             phi_shear=phi_shear,
             delta_s=delta_s,
+            use_shear_modulus=use_shear_modulus,
         )
 
         # get the local coordinates of the point within the reference element

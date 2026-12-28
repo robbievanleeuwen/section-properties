@@ -94,10 +94,12 @@ Entries = tuple[
 ]
 
 
-def torsion_entries(section: Section) -> Entries:
+def torsion_entries(section: Section, use_shear_modulus: bool = False) -> Entries:
     """Stiffness matrix entries, torsion load vector and constraint vector."""
     return warping.assemble_torsion_entries(
-        elements=section.elements, num_nodes=section.num_nodes
+        elements=section.elements,
+        num_nodes=section.num_nodes,
+        use_shear_modulus=use_shear_modulus,
     )
 
 
@@ -144,6 +146,29 @@ def test_matches_lagrangian(build: Callable[[], Section]) -> None:
     expected = solver.solve_direct_lagrange(k_lg=k_lg, f=f_lg)
     actual = torsion_solver(section).solve(f=f_torsion)
 
+    np.testing.assert_allclose(
+        actual, expected, rtol=0, atol=1e-9 * np.abs(expected).max()
+    )
+
+
+@pytest.mark.usefixtures("pardiso")
+def test_shear_modulus_weighting_matches_lagrangian() -> None:
+    """The shear modulus weighted system is solved like the elastic modulus one.
+
+    A composite section with different Poisson's ratios needs both.
+    """
+    section = composite()
+    row, col, data, f_torsion, c_torsion = torsion_entries(
+        section, use_shear_modulus=True
+    )
+    k_lg = warping.lagrangian_matrix(row=row, col=col, data=data, c=c_torsion)
+
+    expected = solver.solve_direct_lagrange(k_lg=k_lg, f=f_torsion)
+    actual = warping.WarpingSolver(row=row, col=col, data=data, c=c_torsion).solve(
+        f=f_torsion
+    )
+
+    assert not np.allclose(c_torsion, torsion_entries(section)[4])
     np.testing.assert_allclose(
         actual, expected, rtol=0, atol=1e-9 * np.abs(expected).max()
     )
@@ -277,14 +302,17 @@ def test_round_off_load_is_accepted() -> None:
 
 
 @pytest.mark.usefixtures("pardiso")
-@pytest.mark.parametrize("build", [angle, composite])
+@pytest.mark.parametrize(("build", "n_solves"), [(angle, 3), (composite, 4)])
 def test_warping_analysis_solves_every_equation(
     build: Callable[[], Section],
+    n_solves: int,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The torsion and both shear solutions satisfy the equation of every node.
 
-    That includes the equation of the fixed node, which the solver does not solve.
+    That includes the equation of the fixed node, which the solver does not solve. The
+    composite section has different Poisson's ratios, so its torsional rigidity takes
+    a fourth solution, with a second solver.
     """
     solved: list[
         tuple[RecordingSolver, npt.NDArray[np.float64], npt.NDArray[np.float64]]
@@ -313,8 +341,8 @@ def test_warping_analysis_solves_every_equation(
     section.calculate_geometric_properties()
     section.calculate_warping_properties()
 
-    # warping function and the two shear functions
-    assert len(solved) == 3
+    assert len(solved) == n_solves
+    assert len({id(warping_solver) for warping_solver, _, _ in solved}) == n_solves - 2
 
     for warping_solver, f, u in solved:
         residual = warping_solver.k @ u - f

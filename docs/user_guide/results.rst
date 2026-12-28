@@ -88,9 +88,8 @@ Composite Analysis Results
 The following results can be obtained if one or more material properties have been
 applied. Some methods support obtaining transformed properties by supplying an optional
 reference elastic modulus or material (typically those prefaced with an *e*, e.g.
-``get_eic``). For an example of this see
-`Retrieving Section Properties <../examples/results/get_results.ipynb>`_. Click on the
-relevant ``get`` method for more information.
+``get_eic``). See :doc:`../examples/results/get_results` for an example. Click on
+the relevant ``get`` method for more information.
 
 Geometric Analysis
 """"""""""""""""""
@@ -125,6 +124,7 @@ Warping Analysis
     :nosignatures:
 
     ~sectionproperties.analysis.section.Section.get_ej
+    ~sectionproperties.analysis.section.Section.get_gj
     ~sectionproperties.analysis.section.Section.get_sc
     ~sectionproperties.analysis.section.Section.get_sc_p
     ~sectionproperties.analysis.section.Section.get_sc_t
@@ -197,8 +197,26 @@ modulus-weighted manner. If no materials are applied (i.e. the geometry has the
         ei_gross = sec.get_eic()
         ic_eff = sec.get_eic(e_ref=concrete)
 
-    For further detail, refer to the example in
-    `Retrieving Section Properties <../examples/results/get_results.ipynb>`_.
+.. _label-composite-torsion:
+
+.. admonition:: Torsional rigidity of composite sections
+
+    After a frame or warping analysis, use
+    :meth:`~sectionproperties.analysis.section.Section.get_gj` to obtain the
+    torsional rigidity :math:`GJ`. Use the original material properties for
+    all analyses. There is no need to create a separate section for torsion.
+
+    :meth:`~sectionproperties.analysis.section.Section.get_ej` still returns the
+    elastic modulus weighted torsion constant :math:`EJ` by default. Its
+    ``e_ref`` argument only rescales this result. Multiplying :math:`EJ` by
+    :math:`G_{eff}/E_{eff}` is exact for a common Poisson's ratio and generally
+    approximate otherwise. See :doc:`../examples/results/get_results`.
+
+    For materials with different Poisson's ratios, the shear stresses due to
+    ``mzz`` now use the shear modulus weighted warping function. Plot this field
+    with ``sec.plot_warping_function(use_shear_modulus=True)``. The default plot,
+    Trefftz shear centre and warping constant retain the elastic modulus weighted
+    field. The transverse shear calculation is unchanged.
 
 .. admonition:: Modelling Recommendations
     :class: tip

@@ -78,7 +78,9 @@ class SectionProperties:
         my_11: Yield moment about the 11-axis
         my_22: Yield moment about the 22-axis
         j: Torsion constant
-        omega: Warping function
+        omega: Warping function used for the torsion constant and shear properties
+        gj: Torsional rigidity of a section with material properties
+        omega_g: Shear modulus weighted warping function for torsion
         psi_shear: Psi shear function
         phi_shear: Phi shear function
         delta_s: Shear factor
@@ -214,6 +216,8 @@ class SectionProperties:
     sf_11_minus: float | None = None
     sf_22_plus: float | None = None
     sf_22_minus: float | None = None
+    gj: float | None = None
+    omega_g: npt.NDArray[np.float64] | None = None
 
     def asdict(self) -> dict[str, Any]:
         """Returns the SectionProperties dataclass object as a dictionary.
@@ -771,6 +775,8 @@ def print_results(
         try:
             ej = section.get_ej()
             table.add_row("e.j", f"{ej:>{fmt}}")
+            gj = section.get_gj()
+            table.add_row("g.j", f"{gj:>{fmt}}")
         except RuntimeError:
             pass
 

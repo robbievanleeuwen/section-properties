@@ -28,6 +28,7 @@ HAS_PARDISO = sp_solve is not spsolve
 def assemble_torsion_entries(
     elements: list[Tri6],
     num_nodes: int,
+    use_shear_modulus: bool = False,
     progress: Progress | None = None,
     task: TaskID | None = None,
 ) -> tuple[
@@ -47,6 +48,8 @@ def assemble_torsion_entries(
     Args:
         elements: Finite elements of the mesh
         num_nodes: Number of nodes in the mesh
+        use_shear_modulus: Weight the stiffness, load and constraint by the shear
+            modulus instead of the elastic modulus. Defaults to ``False``.
         progress: Rich progress object
         task: Rich task object
 
@@ -69,7 +72,7 @@ def assemble_torsion_entries(
         n = len(el.node_ids)
 
         # calculate the element stiffness matrix and torsion load vector
-        k_el, f_el, c_el = el.torsion_properties()
+        k_el, f_el, c_el = el.torsion_properties(use_shear_modulus=use_shear_modulus)
 
         # assemble the torsion load vector
         f_torsion[el.node_ids] += f_el
