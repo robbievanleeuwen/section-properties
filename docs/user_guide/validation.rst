@@ -69,14 +69,16 @@ in-lbs at the fixed end. Applying this moment to our section from before will al
 computation of stress over the FEM.
 
 Peery quotes the peak value at 55.5 ksi, which is rounded to the nearest decimal
-place. From the equatio listed in the text, the theoretical value is actually 55,427.3
-psi.
+place. Using the rounded value of :math:`I_{xx} = 43.3` in\ :sup:`4` in the equation
+listed in the text gives 55,427.3 psi, while the exact value of
+:math:`I_{xx} = 43\frac{1}{3}` in\ :sup:`4` gives 55,384.6 psi, which matches the
+numerical result from ``sectionproperties``.
 
 .. math::
-  f = \frac{My}{I} = 55,427.3 = 55,400
+  f = \frac{My}{I} = \frac{800,000 \times 3}{43\frac{1}{3}} = 55,384.6
 
-Again, the automated test against this checks the hardcoded value with a tolerance of
-:math:`\pm 0.1`\ %. For accuracy, 55,427.3 is used instead of the rounded value.
+The automated test checks the result against the value quoted by Peery with a
+tolerance of :math:`\pm 0.1`\ %.
 
 For full details and the most updated code of this example, see the
 :ref:`/examples/validation/peery.ipynb` example. For the exact test code execution,

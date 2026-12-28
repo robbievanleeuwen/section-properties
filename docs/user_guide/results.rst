@@ -264,7 +264,7 @@ Plot Stress Contours
     - :math:`N = 50` kN
     - :math:`M_{xx} = -5` kN.m
     - :math:`M_{22} = 2.5` kN.m
-    - :math:`M_{zz} = 1.5` kN.m
+    - :math:`M_{zz} = 0.5` kN.m
     - :math:`V_x = 10` kN
     - :math:`V_y = 5` kN
 
@@ -304,7 +304,7 @@ Plot Stress Vectors
 
     .. plot::
         :include-source: True
-        :caption: Contour plot of the von Mises stress
+        :caption: Vector plot of the torsional shear stress
 
         from sectionproperties.pre.library import angle_section
         from sectionproperties.analysis import Section

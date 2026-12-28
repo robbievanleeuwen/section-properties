@@ -13,7 +13,7 @@ and warping constant are essential in the verification of slender steel structur
 lateral-torsional buckling is critical.
 
 Warping independent properties for basic cross-sections are relatively simple to
-calculate by hand. However accurate warping independent properties, even for the most
+calculate by hand. However accurate warping dependent properties, even for the most
 basic cross-section, require solving several boundary value partial differential
 equations. This necessitates numerical methods in the calculation of these properties,
 which can be extended to arbitrary complex sections.
@@ -34,16 +34,16 @@ be defined by a series of points, segments and holes.
 Mesh Generation
 ---------------
 
-The cross-section is meshed using quadratic superparametric triangular elements
+The cross-section is meshed using quadratic subparametric triangular elements
 (``Tri6``) using the `CyTriangle library <https://github.com/m-clare/cytriangle>`__ for
-Python. Superparametric quadratic elements are defined as having straight edges and
+Python. Subparametric quadratic elements are defined as having straight edges and
 mid-nodes located at the mid-point between adjacent corner nodes. ``CyTriangle``
 implements `Triangle <https://www.cs.cmu.edu/~quake/triangle.html>`__, which is a two
 dimensional quality mesh generator and Delaunay triangulator written by Jonathan
 Shewchuk in C.
 
 For the calculation of warping independent properties (i.e. area properties), the mesh
-quality is not important as superparametric elements have a constant Jacobian and will
+quality is not important as subparametric elements have a constant Jacobian and will
 result in an exact solution independent of mesh quality. However, this is not the case
 for the calculation of warping dependent properties. As a result, mesh quality and
 refinement is critical and thus the user is encouraged to ensure an adequate mesh is
@@ -58,7 +58,7 @@ Element Type
 Quadratic six noded triangular elements were implemented in ``sectionproperties`` in
 order to utilise the finite element formulations for calculating section properties. The
 figure below shows a generic six noded triangular element. As previously mentioned,
-``sectionproperties`` implements superparametric elements, therefore the edges in the
+``sectionproperties`` implements subparametric elements, therefore the edges in the
 below image will always be straight and not curved.
 
 .. figure:: ../_static/theory/six-noded-triangle.png
@@ -258,7 +258,7 @@ cartesian element [Pilkey]_. The transformation formula for integrals is:
 
 where the sum is taken over the integration points, :math:`w_i` is the weight of the
 current integration point and :math:`J_i` is the Jacobian at the current integration
-point (recall that the Jacobian is constant for the superparametric six noded triangular
+point (recall that the Jacobian is constant for the subparametric six noded triangular
 element).
 
 .. _label-extrapolation:
@@ -402,8 +402,8 @@ The radii of gyration can be calculated from the second moments of area and the
 cross-sectional area as follows [Pilkey]_:
 
 .. math::
-  r_x = \sqrt{\frac{I_{xx}}{A}} \\
-  r_y = \sqrt{\frac{I_{yy}}{A}} \\
+  r_x = \sqrt{\frac{I_{\overline{xx}}}{A}} \\
+  r_y = \sqrt{\frac{I_{\overline{yy}}}{A}} \\
 
 .. _label-theory-elastic-section-moduli:
 
@@ -557,7 +557,7 @@ Once the warping function has been evaluated, the Saint-Venant torsion constant 
 calculated as follows:
 
 .. math::
-  J = I_{xx} + I_{yy} - \boldsymbol{\omega}^{\rm T} \textbf{K} \boldsymbol{\omega}
+  J = I_{\overline{xx}} + I_{\overline{yy}} - \boldsymbol{\omega}^{\rm T} \textbf{K} \boldsymbol{\omega}
 
 .. _label-theory-shear:
 
@@ -774,8 +774,8 @@ flanges. The constants are calculated in accordance with the formula provided in
 AS 4100-1998 [AS4100]_:
 
 .. math::
-  \beta_x &= \frac{1}{I_{xx}} \int_{\Omega} x^2 y + y^3 d\Omega - 2y_s \\
-  \beta_y &= \frac{1}{I_{yy}} \int_{\Omega} x y^2 + x^3 d\Omega - 2x_s \\
+  \beta_x^- &= \frac{1}{I_{\overline{xx}}} \int_{\Omega} (x^2 y + y^3) d\Omega - 2y_s, \qquad \beta_x^+ = -\beta_x^- \\
+  \beta_y^- &= \frac{1}{I_{\overline{yy}}} \int_{\Omega} (x y^2 + x^3) d\Omega - 2x_s, \qquad \beta_y^+ = -\beta_y^- \\
 
 The finite element formulation of the above integrals is described below:
 
