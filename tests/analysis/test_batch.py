@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from sectionproperties.analysis import batch
+from sectionproperties.analysis import _batch as batch
 from sectionproperties.analysis.fea import Tri6
 from sectionproperties.analysis.section import Section
 from sectionproperties.pre import Material

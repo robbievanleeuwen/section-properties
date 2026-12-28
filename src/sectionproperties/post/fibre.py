@@ -8,13 +8,15 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING
 
+import numpy as np
+
+import sectionproperties.analysis._batch as sp_batch
 import sectionproperties.analysis._warping as warping
 from sectionproperties.analysis.fea import Tri6, shape_function
 from sectionproperties.analysis.section import Section
 from sectionproperties.pre.geometry import CompoundGeometry, Geometry
 
 if TYPE_CHECKING:
-    import numpy as np
     import numpy.typing as npt
 
 
@@ -183,10 +185,13 @@ def to_fibre_section(
     section = Section(geometry)
 
     if cell_class is Cell3DOS:
+        batch = sp_batch.build_batch(
+            coords=section.mesh_nodes[section.mesh_elements].transpose(0, 2, 1),
+            node_ids=section.mesh_elements,
+        )
+        modulus = np.array([el.material.elastic_modulus for el in section.elements])
         row, col, data, force, constraint = warping.assemble_torsion_entries(
-            batch=section.element_batch(),
-            modulus=section.element_elastic_modulus,
-            num_nodes=section.num_nodes,
+            batch=batch, modulus=modulus, num_nodes=section.num_nodes
         )
         warping_solver = warping.WarpingSolver(
             row=row, col=col, data=data, c=constraint

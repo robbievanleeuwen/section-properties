@@ -23,8 +23,8 @@ from scipy.sparse.linalg import LinearOperator, spilu
 from shapely import Point, Polygon
 from shapely.strtree import STRtree
 
+import sectionproperties.analysis._batch as sp_batch
 import sectionproperties.analysis._warping as warping
-import sectionproperties.analysis.batch as sp_batch
 import sectionproperties.analysis.fea as fea
 import sectionproperties.analysis.plastic_section as sp_plastic
 import sectionproperties.analysis.solver as solver
@@ -150,14 +150,14 @@ class Section:
 
         # element node coordinates, of size [num_elements x 2 x 6], which is the
         # array form of the ``coords`` attribute of every Tri6 element
-        self.element_coords = self.mesh_nodes[self.mesh_elements].transpose(0, 2, 1)
-        self.element_coords = np.ascontiguousarray(self.element_coords)
+        self._element_coords = self.mesh_nodes[self.mesh_elements].transpose(0, 2, 1)
+        self._element_coords = np.ascontiguousarray(self._element_coords)
 
         # material properties of every element
-        self.element_elastic_modulus = self._material_property("elastic_modulus")
-        self.element_shear_modulus = self._material_property("shear_modulus")
-        self.element_density = self._material_property("density")
-        self.element_yield_strength = self._material_property("yield_strength")
+        self._element_elastic_modulus = self._material_property("elastic_modulus")
+        self._element_shear_modulus = self._material_property("shear_modulus")
+        self._element_density = self._material_property("density")
+        self._element_yield_strength = self._material_property("yield_strength")
 
         # the Tri6 element objects and the mesh search tree are only built when
         # they are asked for, since the analyses themselves work on the arrays
@@ -193,7 +193,7 @@ class Section:
                 self.materials[region] if self.materials else pre.DEFAULT_MATERIAL
             )
 
-            element = fea.Tri6(i, self.element_coords[i].copy(), node_ids, material)
+            element = fea.Tri6(i, self._element_coords[i].copy(), node_ids, material)
             elements.append(element)
 
             group_idx = int(self._region_group[region])
@@ -241,7 +241,7 @@ class Section:
 
         return self._mesh_search_tree
 
-    def element_batch(
+    def _element_batch(
         self,
         *,
         origin: tuple[float, float] = (0.0, 0.0),
@@ -261,7 +261,7 @@ class Section:
         Returns:
             Shape function data for the whole mesh
         """
-        coords = self.element_coords
+        coords = self._element_coords
 
         if origin != (0.0, 0.0):
             coords = coords - np.array(origin, dtype=float)[None, :, None]
@@ -330,14 +330,14 @@ class Section:
                 task = None
 
             # calculate global geometric properties for the whole mesh at once
-            batch = self.element_batch(strain_matrix=False)
+            batch = self._element_batch(strain_matrix=False)
             area, qx, qy, ixx_g, iyy_g, ixy_g = sp_batch.geometric_properties(batch)
-            e = self.element_elastic_modulus
+            e = self._element_elastic_modulus
 
             self.section_props.area = float(area.sum())
-            self.section_props.mass = float(area @ self.element_density)
+            self.section_props.mass = float(area @ self._element_density)
             self.section_props.ea = float(area @ e)
-            self.section_props.ga = float(area @ self.element_shear_modulus)
+            self.section_props.ga = float(area @ self._element_shear_modulus)
             self.section_props.qx = float(qx @ e)
             self.section_props.qy = float(qy @ e)
             self.section_props.ixx_g = float(ixx_g @ e)
@@ -408,8 +408,8 @@ class Section:
 
             # node coordinates wrt the centroidal and principal axes, of size
             # [num_elements x 6]
-            x = self.element_coords[grouped, 0, :] - cx
-            y = self.element_coords[grouped, 1, :] - cy
+            x = self._element_coords[grouped, 0, :] - cx
+            y = self._element_coords[grouped, 1, :] - cy
 
             phi_rad = phi * np.pi / 180
             x11 = x * np.cos(phi_rad) + y * np.sin(phi_rad)
@@ -417,8 +417,8 @@ class Section:
 
             # elastic modulus over yield strength of the element each node belongs to
             em_fy = (
-                self.element_elastic_modulus[grouped]
-                / self.element_yield_strength[grouped]
+                self._element_elastic_modulus[grouped]
+                / self._element_yield_strength[grouped]
             )[:, None]
 
             # bending stresses due to unit moments, divided by the yield strength
@@ -500,7 +500,7 @@ class Section:
             )
 
         row, col, data, f_g, c_g = warping.assemble_torsion_entries(
-            batch=batch, modulus=self.element_shear_modulus, num_nodes=self.num_nodes
+            batch=batch, modulus=self._element_shear_modulus, num_nodes=self.num_nodes
         )
 
         if progress and task is not None:
@@ -597,8 +597,8 @@ class Section:
         # Lagrangian multiplier approach can be utilised
         # N.B. the mesh class attribute remains unshifted!
         cx, cy = self.get_c()
-        batch = self.element_batch(origin=(cx, cy))
-        elastic_modulus = self.element_elastic_modulus
+        batch = self._element_batch(origin=(cx, cy))
+        elastic_modulus = self._element_elastic_modulus
         flat_node_ids = batch.node_ids.ravel()
 
         # entire warping analysis is contained in following definition
@@ -613,7 +613,7 @@ class Section:
                 )
                 row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
                     batch=batch,
-                    modulus=self.element_elastic_modulus,
+                    modulus=self._element_elastic_modulus,
                     num_nodes=self.num_nodes,
                 )
                 progress.update(task_id=task, advance=self.num_elements)
@@ -625,7 +625,7 @@ class Section:
             else:
                 row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
                     batch=batch,
-                    modulus=self.element_elastic_modulus,
+                    modulus=self._element_elastic_modulus,
                     num_nodes=self.num_nodes,
                 )
 
@@ -1058,9 +1058,9 @@ class Section:
                 task = None
 
             # calculate global geometric properties for the whole mesh at once
-            batch = self.element_batch(strain_matrix=False)
+            batch = self._element_batch(strain_matrix=False)
             area, qx, qy, ixx_g, iyy_g, ixy_g = sp_batch.geometric_properties(batch)
-            e = self.element_elastic_modulus
+            e = self._element_elastic_modulus
 
             self.section_props.area = float(area.sum())
             self.section_props.ea = float(area @ e)
@@ -1134,7 +1134,7 @@ class Section:
 
         # the warping analysis is carried out in centroidal coordinates
         # N.B. the mesh class attribute remains unshifted!
-        batch = self.element_batch(origin=self.get_c())
+        batch = self._element_batch(origin=self.get_c())
 
         # entire warping analysis is contained in following definition
         def warping_analysis(progress: Progress | None = None) -> None:
@@ -1148,7 +1148,7 @@ class Section:
                 )
                 row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
                     batch=batch,
-                    modulus=self.element_elastic_modulus,
+                    modulus=self._element_elastic_modulus,
                     num_nodes=self.num_nodes,
                 )
                 progress.update(task_id=task, advance=self.num_elements)
@@ -1160,7 +1160,7 @@ class Section:
             else:
                 row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
                     batch=batch,
-                    modulus=self.element_elastic_modulus,
+                    modulus=self._element_elastic_modulus,
                     num_nodes=self.num_nodes,
                 )
 
@@ -1501,10 +1501,10 @@ class Section:
 
             # nodal stresses of every element in the mesh, evaluated in centroidal
             # coordinates at six Gauss points
-            batch = self.element_batch(origin=(cx, cy), n_gauss=6)
+            batch = self._element_batch(origin=(cx, cy), n_gauss=6)
             stresses = sp_batch.element_stress(
                 batch=batch,
-                elastic_modulus=self.element_elastic_modulus,
+                elastic_modulus=self._element_elastic_modulus,
                 n=n,
                 mxx=mxx,
                 myy=myy,
@@ -1526,7 +1526,7 @@ class Section:
                 psi_shear=psi_shear,
                 phi_shear=phi_shear,
                 delta_s=delta_s,
-                torsion_modulus=self.element_shear_modulus if composite else None,
+                torsion_modulus=self._element_shear_modulus if composite else None,
             )
 
             components = (
@@ -1627,8 +1627,8 @@ class Section:
             ``f_torsion``)
         """
         row, col, data, f_torsion, c_torsion = warping.assemble_torsion_entries(
-            batch=self.element_batch(),
-            modulus=self.element_elastic_modulus,
+            batch=self._element_batch(),
+            modulus=self._element_elastic_modulus,
             num_nodes=self.num_nodes,
         )
 
