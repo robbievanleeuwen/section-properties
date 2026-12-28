@@ -18,6 +18,9 @@ Index conventions used throughout:
 * ``g`` - Gauss point index, ``n_gp`` in total
 * ``i``, ``j`` - element node index, 6 in total
 * ``k`` - global direction index (``x``, ``y``), 2 in total
+
+This module is private: its contents are not part of the public API and may change
+without notice.
 """
 
 from __future__ import annotations

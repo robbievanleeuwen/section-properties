@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from scipy.sparse import coo_matrix
 
+import sectionproperties.analysis._batch as sp_batch
 import sectionproperties.analysis._warping as warping
 import sectionproperties.analysis.solver as solver
 from sectionproperties.analysis.section import Section
@@ -96,12 +97,21 @@ Entries = tuple[
 
 def torsion_entries(section: Section, use_shear_modulus: bool = False) -> Entries:
     """Stiffness matrix entries, torsion load vector and constraint vector."""
+    batch = sp_batch.build_batch(
+        coords=section.mesh_nodes[section.mesh_elements].transpose(0, 2, 1),
+        node_ids=section.mesh_elements,
+    )
+    modulus = np.array(
+        [
+            el.material.shear_modulus
+            if use_shear_modulus
+            else el.material.elastic_modulus
+            for el in section.elements
+        ]
+    )
+
     return warping.assemble_torsion_entries(
-        batch=section.element_batch(),
-        modulus=section.element_shear_modulus
-        if use_shear_modulus
-        else section.element_elastic_modulus,
-        num_nodes=section.num_nodes,
+        batch=batch, modulus=modulus, num_nodes=section.num_nodes
     )
 
 

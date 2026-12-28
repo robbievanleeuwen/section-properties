@@ -13,13 +13,13 @@ from scipy.sparse import coo_matrix, csc_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu, spsolve
 
-import sectionproperties.analysis.batch as sp_batch
+import sectionproperties.analysis._batch as sp_batch
 from sectionproperties.analysis.solver import sp_solve
 
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-    from sectionproperties.analysis.batch import ElementBatch
+    from sectionproperties.analysis._batch import ElementBatch
 
 
 HAS_PARDISO = sp_solve is not spsolve
