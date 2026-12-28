@@ -4,7 +4,13 @@ from __future__ import annotations
 
 import pytest
 
-from sectionproperties.pre.library import nastran_dbox
+from sectionproperties.pre.library import (
+    nastran_box1,
+    nastran_dbox,
+    nastran_fcross,
+    nastran_gbox,
+    nastran_i,
+)
 
 
 def test_dbox_center_wall():
@@ -77,3 +83,44 @@ def test_dbox_large_contact():
             dim_6=60.9,
             **dims,
         )
+
+
+def test_box1_gbox_decimal_contact():
+    """Tests flanges that touch in the BOX1 and GBOX sections, despite round-off."""
+    dims = {"dim_1": 8.0, "dim_3": 0.7, "dim_4": 0.1, "dim_5": 0.5}
+
+    for func, dim_6, width in ((nastran_box1, 0.5, 7), (nastran_gbox, 2.0, 2)):
+        with pytest.raises(ValueError, match="Invalid geometry specified"):
+            func(dim_2=0.8, dim_6=dim_6, **dims)
+
+        # a small gap leaves the void
+        geom = func(dim_2=0.801, dim_6=dim_6, **dims)
+        assert geom.geom.is_valid
+        (void,) = geom.geom.interiors
+        assert void.bounds[2] - void.bounds[0] == pytest.approx(width)
+        assert void.bounds[3] - void.bounds[1] == pytest.approx(0.001)
+
+
+def test_i_fcross_decimal_contact():
+    """Tests edges that touch in the I and FCROSS sections, despite round-off."""
+    dims_i = {"dim_2": 3.0, "dim_3": 2.0, "dim_4": 0.3, "dim_5": 0.7, "dim_6": 0.1}
+    dims_f = {"dim_3": 0.5, "dim_4": 0.6, "dim_5": 3.0, "dim_7": 0.7}
+
+    with pytest.raises(ValueError, match="Invalid geometry specified"):
+        nastran_i(dim_1=0.8, **dims_i)
+    with pytest.raises(ValueError, match="Invalid geometry specified"):
+        nastran_fcross(dim_1=0.8, dim_2=9.0, dim_6=0.1, dim_8=0.5, **dims_f)
+
+    # a small gap leaves the web of the I section
+    geom = nastran_i(dim_1=0.801, **dims_i)
+    assert geom.geom.is_valid
+    area = 3 * 0.7 + 2 * 0.1 + 0.001 * 0.3
+    assert geom.calculate_area() == pytest.approx(area)
+
+
+def test_box1_large_contact():
+    """Tests flanges that touch at 3947.2 + 154.4 = 4101.6."""
+    dims = {"dim_1": 8000.0, "dim_3": 3947.2, "dim_4": 154.4, "dim_5": 50.0}
+
+    with pytest.raises(ValueError, match="Invalid geometry specified"):
+        nastran_box1(dim_2=4101.6, dim_6=50.0, **dims)
