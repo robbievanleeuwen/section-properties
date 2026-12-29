@@ -526,6 +526,9 @@ def nastran_fcross(
                 dim_7=4.5, dim_8=0.564
             ).plot_geometry()
     """
+    # clear distance between adjacent flanges, which must be apart in x or in y
+    corner = max(0.5 * (dim_2 - dim_5) - dim_8, 0.5 * (dim_1 - dim_7) - dim_6)
+
     # Ensure dimensions are physically relevant
     if (
         not dim_5 > dim_3
@@ -534,9 +537,11 @@ def nastran_fcross(
         or not dim_5 < dim_2
         or not dim_8 < (0.5 * dim_2 - 0.5 * dim_3)
         or not dim_6 < (0.5 * dim_1 - 0.5 * dim_4)
+        or not corner > 0
         or sp_utils.walls_meet(
             0.5 * (dim_1 - dim_4) - dim_6,
             0.5 * (dim_2 - dim_3) - dim_8,
+            corner,
             size=max(dim_1, dim_2),
         )
     ):

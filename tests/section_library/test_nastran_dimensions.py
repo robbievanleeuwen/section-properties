@@ -124,3 +124,49 @@ def test_box1_large_contact():
 
     with pytest.raises(ValueError, match="Invalid geometry specified"):
         nastran_box1(dim_2=4101.6, dim_6=50.0, **dims)
+
+
+@pytest.mark.parametrize(
+    ("dim_1", "dim_5", "dim_7"),
+    [
+        (6.0, 5.0, 5.0),  # overlap at the corners
+        (10.0, 5.0, 9.0),  # overlap, with different depth and width
+        (6.0, 4.0, 5.0),  # touch along an edge
+        (6.0, 5.0, 4.0),
+        (6.0, 4.0, 4.0),  # touch at a point
+    ],
+)
+def test_fcross_flanges_meet(dim_1, dim_5, dim_7):
+    """Tests that adjacent flanges that overlap or touch raise an error."""
+    dims = {"dim_1": dim_1, "dim_2": 6.0, "dim_3": 0.5, "dim_4": 0.5}
+
+    with pytest.raises(ValueError, match=r"^Invalid geometry specified\.$"):
+        nastran_fcross(dim_5=dim_5, dim_6=1.0, dim_7=dim_7, dim_8=1.0, **dims)
+
+
+def test_fcross_flanges_meet_round_off():
+    """Tests flanges that touch where 0.5 * (0.8 - 0.6) is not exactly 0.1."""
+    dims = {"dim_1": 0.8, "dim_2": 0.8, "dim_3": 0.1, "dim_4": 0.1}
+
+    with pytest.raises(ValueError, match=r"^Invalid geometry specified\.$"):
+        nastran_fcross(dim_5=0.6, dim_6=0.1, dim_7=0.6, dim_8=0.1, **dims)
+
+
+@pytest.mark.parametrize(("dim_5", "dim_7"), [(5.0, 3.9), (3.9, 5.0), (3.999, 5.0)])
+def test_fcross_flanges_apart(dim_5, dim_7):
+    """Tests that flanges that are apart in one direction are still accepted."""
+    geom = nastran_fcross(
+        dim_1=6.0,
+        dim_2=6.0,
+        dim_3=0.5,
+        dim_4=0.5,
+        dim_5=dim_5,
+        dim_6=1.0,
+        dim_7=dim_7,
+        dim_8=1.0,
+    )
+
+    # four flanges, and two webs that cross
+    area = 2 * dim_5 + 2 * dim_7 + 2 * 4 * 0.5 - 0.5 * 0.5
+    assert geom.geom.is_valid
+    assert geom.calculate_area() == pytest.approx(area)
