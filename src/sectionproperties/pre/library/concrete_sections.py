@@ -65,6 +65,7 @@ def concrete_rectangular_section(
 
     Raises:
         ValueError: Geometry generation failed
+        ValueError: If side bars are specified without a diameter
 
     Returns:
         Reinforced concrete rectangular section geometry
@@ -148,6 +149,12 @@ def concrete_rectangular_section(
         else:
             x_i_bot = c_bot + dia_bot / 2
             spacing_bot = (b - 2 * c_bot - dia_bot) / (n_bot - 1)
+
+    # side bars cannot be placed without a diameter
+    if area_side and n_side != 0 and not dia_side:
+        msg = "dia_side is required to place the side bars defined by area_side and "
+        msg += "n_side."
+        raise ValueError(msg)
 
     # calculate reinforcing bar dimensions for side layers if specified
     if dia_side and n_side != 0:
@@ -408,6 +415,7 @@ def concrete_tee_section(
 
     Raises:
         ValueError: Geometry generation failed
+        ValueError: If side bars are specified without a diameter
 
     Returns:
         Reinforced concrete tee section geometry
@@ -499,6 +507,12 @@ def concrete_tee_section(
         else:
             x_i_bot = -b / 2 + c_bot + dia_bot / 2
             spacing_bot = (b - 2 * c_bot - dia_bot) / (n_bot - 1)
+
+    # side bars cannot be placed without a diameter
+    if area_side and n_side != 0 and not dia_side:
+        msg = "dia_side is required to place the side bars defined by area_side and "
+        msg += "n_side."
+        raise ValueError(msg)
 
     # calculate reinforcing bar dimensions for side layers if specified
     if dia_side and n_side != 0:
@@ -1820,8 +1834,10 @@ def double_lift_core_b(
         a: Door opening width
         dia_bar: Diameter of the reinforcing bars, used for calculating bar placement
         area_bar: Area of the reinforcing bars
-        spacing: Maximum spacing of the reinforcement bars, the calculated spacing is
-            equal to ``ceil(extent / spacing) + 1``
+        spacing: Maximum spacing of the reinforcement bars along each exposed run of
+            wall, the number of bars in a run is equal to
+            ``ceil(extent / spacing) + 1``. The bars on either side of the central wall
+            can be further apart
         cover: Clear cover to the reinforcing bars
         double: If set to ``True``, provides two layers of reinforcement to the wall. If
             set to ``False``, provides a single central layer of reinforcement to the
@@ -2104,22 +2120,22 @@ def double_lift_core_b(
             xs.append(b - cover - 0.5 * dia_bar)
             ys.append(y)
 
-        # inner pier bars
-        y_pier = nib - 2 * cover - dia_bar
+        # inner pier bars, up to the inner bars of the central wall (already added)
+        y_pier = nib
         n_pier = ceil(y_pier / spacing) + 1
         y_pier_b = np.linspace(
             start=0.5 * (d - a2) + cover + 0.5 * dia_bar,
-            stop=0.5 * d - cover - 0.5 * dia_bar,
+            stop=0.5 * (d - t3) + cover + 0.5 * dia_bar,
             num=n_pier,
         )
         y_pier_t = np.linspace(
-            start=0.5 * d + cover + 0.5 * dia_bar,
+            start=0.5 * (d + t3) - cover - 0.5 * dia_bar,
             stop=0.5 * (d + a2) - cover - 0.5 * dia_bar,
             num=n_pier,
         )
         y_pier = y_pier_b[:-1].tolist() + y_pier_t[1:].tolist()
 
-        # add outer pier bars
+        # add inner pier bars
         for y in y_pier:
             xs.append(b - t2 + cover + 0.5 * dia_bar)
             ys.append(y)
