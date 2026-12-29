@@ -8,7 +8,7 @@ from __future__ import annotations
 from abc import abstractmethod
 from typing import TYPE_CHECKING
 
-import sectionproperties.analysis.solver as solver
+import sectionproperties.analysis._warping as warping
 from sectionproperties.analysis.fea import Tri6, shape_function
 from sectionproperties.analysis.section import Section
 from sectionproperties.pre.geometry import CompoundGeometry, Geometry
@@ -183,8 +183,13 @@ def to_fibre_section(
     section = Section(geometry)
 
     if cell_class is Cell3DOS:
-        stiffness, force = section.assemble_torsion()
-        omega = solver.solve_direct_lagrange(stiffness, force)
+        row, col, data, force, constraint = warping.assemble_torsion_entries(
+            elements=section.elements, num_nodes=section.num_nodes
+        )
+        warping_solver = warping.WarpingSolver(
+            row=row, col=col, data=data, c=constraint
+        )
+        omega = warping_solver.solve(f=force)
     else:
         omega = None
 
