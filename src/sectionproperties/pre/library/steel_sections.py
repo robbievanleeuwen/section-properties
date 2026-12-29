@@ -30,6 +30,7 @@ def circular_hollow_section(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -47,6 +48,9 @@ def circular_hollow_section(
 
             circular_hollow_section(d=48, t=3.2, n=64).plot_geometry()
     """
+    # ensure the walls do not overlap
+    solid = sp_utils.walls_meet(d - 2 * t, size=d)
+
     points_inner: list[tuple[float, float]] = []
     points_outer: list[tuple[float, float]] = []
 
@@ -65,7 +69,7 @@ def circular_hollow_section(
         points_outer.append((x_outer, y_outer))
         points_inner.append((x_inner, y_inner))
 
-    inner_circle = Polygon(points_inner)
+    inner_circle = Polygon([] if solid else points_inner)
     outer_circle = Polygon(points_outer)
     poly_sub = outer_circle - inner_circle
 
@@ -98,6 +102,7 @@ def elliptical_hollow_section(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -116,6 +121,9 @@ def elliptical_hollow_section(
 
             elliptical_hollow_section(d_x=50, d_y=25, t=2, n=64).plot_geometry()
     """
+    # ensure the walls do not overlap
+    solid = sp_utils.walls_meet(d_x - 2 * t, d_y - 2 * t, size=max(d_x, d_y))
+
     points_inner: list[tuple[float, float]] = []
     points_outer: list[tuple[float, float]] = []
 
@@ -135,7 +143,7 @@ def elliptical_hollow_section(
         points_inner.append((x_inner, y_inner))
 
     outer_polygon = Polygon(points_outer)
-    inner_polygon = Polygon(points_inner)
+    inner_polygon = Polygon([] if solid else points_inner)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
@@ -182,6 +190,7 @@ def rectangular_hollow_section(
             thickness is equal to the flange thickness, ``t_w = t``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -206,6 +215,9 @@ def rectangular_hollow_section(
     # set web thickness
     if t_w is None:
         t_w = t
+
+    # ensure the walls do not overlap
+    solid = sp_utils.walls_meet(d - 2 * t, b - 2 * t_w, size=max(d, b))
 
     # calculate internal radius
     if r_in is None:
@@ -234,7 +246,7 @@ def rectangular_hollow_section(
     )
 
     outer_polygon = Polygon(points_outer)
-    inner_polygon = Polygon(points_inner)
+    inner_polygon = Polygon([] if solid else points_inner)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
@@ -276,6 +288,7 @@ def polygon_hollow_section(
 
     Raises:
         ValueError: Number of sides in polygon must be greater than or equal to 3
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -313,24 +326,26 @@ def polygon_hollow_section(
     a_out = d / 2 * np.cos(alpha / 2)
     a_in = a_out - t
 
+    # ensure the walls do not overlap
+    solid = sp_utils.walls_meet(a_in, size=d)
+    a_in = 0.0 if solid else a_in
+
     # determine side length for outer & inner faces neglecting radii
     side_length_out = d * np.sin(alpha / 2)
     side_length_in = a_in / a_out * side_length_out
-
-    # check limit on internal radii, if exceeded then radii merge to circle
-    if r_in > a_in:
-        r_in = a_in
 
     # calculate external radius, if r_in is zero, r_out also is zero
     if r_in == 0:
         r_out = 0.0
         n_r = 1
     else:
+        # check limit on internal radii, if exceeded then radii merge to circle
+        r_in = min(r_in, a_in)
         r_out = r_in + t
 
     # equivalent side length of half the corner radii triangular segment
     c_out = r_out * (side_length_out / 2) / a_out
-    c_in = r_in * (side_length_in / 2) / a_in
+    c_in = 0.0 if solid else r_in * (side_length_in / 2) / a_in
 
     # determine straight side length between corner radii (if present)
     side_length_straight_out = side_length_out - (2 * c_out)
@@ -359,6 +374,10 @@ def polygon_hollow_section(
         outer_base_points.append((x_outer, y_outer))
         inner_base_points.append((x_inner, y_inner))
 
+    # if solid, the outer radii merge to a circle and the last point is the next first
+    if solid and n_r > 1:
+        outer_base_points.pop()
+
     for i in range(n_sides):
         for point in outer_base_points:
             point_new = sp_utils.rotate(point, alpha * i + rot)
@@ -369,7 +388,7 @@ def polygon_hollow_section(
             inner_points.append(point_new)
 
     outer_polygon = Polygon(outer_points)
-    inner_polygon = Polygon(inner_points)
+    inner_polygon = Polygon([] if solid else inner_points)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
@@ -1118,7 +1137,8 @@ def cee_section(
     Args:
         d: Depth of the cee section
         b: Width of the cee section
-        l: Lip of the cee section (which can be zero)
+        l: Lip of the cee section (which can be zero). A lip that is not longer than
+            the thickness ``t`` is ignored
         t: Thickness of the cee section
         r_out: Outer radius of the cee section
         n_r: Number of points discretising the outer radius
@@ -1154,7 +1174,7 @@ def cee_section(
     points += sp_utils.draw_radius(pt=(r_out, r_out), r=r_out, theta=np.pi, n=n_r)
 
     # if the lip is longer than the outer radius (curve + straight section
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the outer bottom right radius
         points += sp_utils.draw_radius(
             pt=(b - r_out, r_out),
@@ -1195,7 +1215,7 @@ def cee_section(
             ccw=False,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((b, 0))
@@ -1220,7 +1240,7 @@ def cee_section(
     )
 
     # if the lip is longer than the outer radius (curve + straight section)
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the inner top right radius
         points += sp_utils.draw_radius(
             pt=(b - t - r_in, d - t - r_in),
@@ -1259,7 +1279,7 @@ def cee_section(
             n=n_r,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((b, d - t))
@@ -1300,7 +1320,8 @@ def zed_section(
         d: Depth of the zed section
         b_l: Left flange width of the zed section
         b_r: Right flange width of the zed section
-        l: Lip of the zed section (which can be zero)
+        l: Lip of the zed section (which can be zero). A lip that is not longer than
+            the thickness ``t`` is ignored
         t: Thickness of the zed section
         r_out: Outer radius of the zed section
         n_r: Number of points discretising the outer radius
@@ -1339,7 +1360,7 @@ def zed_section(
     points += sp_utils.draw_radius(pt=(r_out, r_out), r=r_out, theta=np.pi, n=n_r)
 
     # if the lip is longer than the outer radius (curve + straight section
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the outer bottom right radius
         points += sp_utils.draw_radius(
             pt=(b_r - r_out, r_out),
@@ -1380,7 +1401,7 @@ def zed_section(
             ccw=False,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((b_r, 0))
@@ -1399,7 +1420,7 @@ def zed_section(
     points += sp_utils.draw_radius(pt=(t - r_out, d - r_out), r=r_out, theta=0, n=n_r)
 
     # if the lip is longer than the outer radius (curve + straight section
-    if l > r_out:
+    if l > r_out and l > t:
         # construct the outer top left radius
         points += sp_utils.draw_radius(
             pt=(t - b_l + r_out, d - r_out),
@@ -1438,7 +1459,7 @@ def zed_section(
             ccw=False,
         )
 
-    # if the lip length is less than the section thickness (no lip)
+    # if the lip is not longer than the section thickness (no lip)
     elif l <= t:
         # construct end as two points only
         points.append((t - b_l, d))
@@ -1484,6 +1505,7 @@ def box_girder_section(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the walls are thicker than half the section
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -1535,8 +1557,16 @@ def box_girder_section(
     inner_points.append((x_c + 0.5 * b_t + x_top - web_x, d - t_ft))
     inner_points.append((x_c - 0.5 * b_t - x_top + web_x, d - t_ft))
 
+    # ensure the walls do not overlap; where the webs just meet, form a single point
+    size = max(d, b_t, b_b)
+    solid = sp_utils.walls_meet(d - t_ft - t_fb, size=size)
+
+    for i, j in ((0, 1), (3, 2)):
+        if sp_utils.walls_meet(inner_points[j][0] - inner_points[i][0], size=size):
+            inner_points[i] = inner_points[j] = (x_c, inner_points[i][1])
+
     outer_polygon = Polygon(outer_points)
-    inner_polygon = Polygon(inner_points)
+    inner_polygon = Polygon([] if solid else inner_points)
     poly_sub = outer_polygon - inner_polygon
 
     if isinstance(poly_sub, Polygon):
