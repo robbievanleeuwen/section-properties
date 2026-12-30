@@ -159,6 +159,7 @@ def nastran_box1(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the dimensions are invalid, or any walls touch
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -179,7 +180,13 @@ def nastran_box1(
             ).plot_geometry()
     """
     # Ensure dimensions are physically relevant
-    if not dim_5 + dim_6 < dim_1 or not dim_3 + dim_4 < dim_2:
+    if (
+        not dim_5 + dim_6 < dim_1
+        or not dim_3 + dim_4 < dim_2
+        or sp_utils.walls_meet(
+            dim_1 - dim_5 - dim_6, dim_2 - dim_3 - dim_4, size=max(dim_1, dim_2)
+        )
+    ):
         msg = "Invalid geometry specified."
         raise ValueError(msg)
 
@@ -504,6 +511,9 @@ def nastran_fcross(
         material: Material to associate with this geometry. Defaults to
             ``pre.DEFAULT_MATERIAL``.
 
+    Raises:
+        ValueError: If the dimensions are invalid, or any parts touch
+
     Returns:
         Flanged cruciform section geometry
 
@@ -521,6 +531,9 @@ def nastran_fcross(
                 dim_7=4.5, dim_8=0.564
             ).plot_geometry()
     """
+    # clear distance between adjacent flanges, which must be apart in x or in y
+    corner = max(0.5 * (dim_2 - dim_5) - dim_8, 0.5 * (dim_1 - dim_7) - dim_6)
+
     # Ensure dimensions are physically relevant
     if (
         not dim_5 > dim_3
@@ -529,6 +542,13 @@ def nastran_fcross(
         or not dim_5 < dim_2
         or not dim_8 < (0.5 * dim_2 - 0.5 * dim_3)
         or not dim_6 < (0.5 * dim_1 - 0.5 * dim_4)
+        or not corner > 0
+        or sp_utils.walls_meet(
+            0.5 * (dim_1 - dim_4) - dim_6,
+            0.5 * (dim_2 - dim_3) - dim_8,
+            corner,
+            size=max(dim_1, dim_2),
+        )
     ):
         msg = "Invalid geometry specified."
         raise ValueError(msg)
@@ -609,6 +629,7 @@ def nastran_dbox(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the dimensions are invalid, or any walls touch
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -633,8 +654,16 @@ def nastran_dbox(
     if (
         not (dim_4 + dim_5 + dim_6) < dim_1
         or not (dim_4 + 0.5 * dim_5) < dim_3
+        or not (dim_3 + 0.5 * dim_5) < (dim_1 - dim_6)
         or not (dim_7 + dim_8) < dim_2
         or not (dim_9 + dim_10) < dim_2
+        or sp_utils.walls_meet(
+            dim_3 - 0.5 * dim_5 - dim_4,
+            dim_1 - dim_6 - dim_3 - 0.5 * dim_5,
+            dim_2 - dim_7 - dim_8,
+            dim_2 - dim_9 - dim_10,
+            size=max(dim_1, dim_2),
+        )
     ):
         msg = "Invalid geometry specified."
         raise ValueError(msg)
@@ -709,6 +738,7 @@ def nastran_gbox(
             ``pre.DEFAULT_MATERIAL``.
 
     Raises:
+        ValueError: If the dimensions are invalid, or any walls touch
         RuntimeError: If the geometry generation fails
 
     Returns:
@@ -729,7 +759,13 @@ def nastran_gbox(
             ).plot_geometry()
     """
     # Ensure dimensions are physically relevant
-    if not (dim_3 + dim_4) < dim_2 or not (2.0 * dim_5 + dim_6) < dim_1:
+    if (
+        not (dim_3 + dim_4) < dim_2
+        or not (2.0 * dim_5 + dim_6) < dim_1
+        or sp_utils.walls_meet(
+            dim_2 - dim_3 - dim_4, dim_1 - 2.0 * dim_5 - dim_6, size=max(dim_1, dim_2)
+        )
+    ):
         msg = "Invalid geometry specified."
         raise ValueError(msg)
 
@@ -1068,6 +1104,9 @@ def nastran_i(
         material: Material to associate with this geometry. Defaults to
             ``pre.DEFAULT_MATERIAL``.
 
+    Raises:
+        ValueError: If the dimensions are invalid, or any parts touch
+
     Returns:
         I section geometry
 
@@ -1085,7 +1124,12 @@ def nastran_i(
             ).plot_geometry()
     """
     # Ensure dimensions are physically relevant
-    if not (dim_5 + dim_6) < dim_1 or not dim_4 < dim_3 or not dim_4 < dim_2:
+    if (
+        not (dim_5 + dim_6) < dim_1
+        or not dim_4 < dim_3
+        or not dim_4 < dim_2
+        or sp_utils.walls_meet(dim_1 - dim_5 - dim_6, size=max(dim_1, dim_2, dim_3))
+    ):
         msg = "Invalid geometry specified."
         raise ValueError(msg)
 

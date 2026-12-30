@@ -325,6 +325,27 @@ and :math:`\lambda` may be thought of as a force acting to enforce the constrain
 should be relatively small when compared to the values in the force vector and can be
 omitted from the solution vector.
 
+The iterative solver (``solver_type="cgs"``) solves this system as written. The direct
+solver (``solver_type="direct"``, the default) obtains the same solution without the
+extra row and column, whose dense entries make the factorisation of the modified matrix
+expensive. Because :math:`\textbf{K}` is singular only up to a constant on each connected
+region of the mesh, fixing one degree of freedom per region leaves a sparse, symmetric
+positive definite system. The solution of that system is shifted by the constant that
+satisfies :math:`\textbf{C} \textbf{u} = 0`:
+
+.. math::
+  \textbf{u} = \tilde{\textbf{u}} - \frac{\textbf{C} \tilde{\textbf{u}}}{\textbf{C}
+  \textbf{1}} \textbf{1}
+
+where :math:`\tilde{\textbf{u}}` is the solution with the fixed degree of freedom. The
+torsion and both shear problems share :math:`\textbf{K}`, so it is factorised once and
+reused for all three.
+
+The equation of the fixed degree of freedom is not solved. It is satisfied if and only
+if the load vector is in equilibrium, :math:`\sum \textbf{F} = 0`, which the direct
+solver checks for each load vector before it is solved. A load vector that is not in
+equilibrium raises an error, as a Lagrangian multiplier that is not small does.
+
 Calculation of Cross-Section Properties
 ---------------------------------------
 
@@ -932,12 +953,46 @@ then becomes:
 Saint-Venant Torsion
 ~~~~~~~~~~~~~~~~~~~~
 
-For perfectly bonded isotropic materials, the shear modulus :math:`G_e` of each
-element determines its contribution to the torsional rigidity. In the equations
-for the :ref:`label-theory-torsion`, this means weighting the element stiffness
-matrix, load vector and polar second moment of area by :math:`G_e`.
+For perfectly bonded, linearly elastic isotropic materials, the Saint-Venant
+torsion problem is governed by the shear modulus of each material.
 
-``sectionproperties`` uses :math:`E_e` for all three terms to calculate :math:`EJ`.
+To calculate the torsional rigidity :math:`GJ`, we weight each element's
+stiffness matrix, load vector and contribution to the polar second moment
+of area in :ref:`label-theory-torsion` by its shear modulus :math:`G_e`.
+
+Let :math:`x,y` be measured from the elastic centroid. For unit twist per
+unit length the shear strain is
+:math:`\boldsymbol{q}=\nabla\omega_G+(-y,x)^{\mathrm{T}}`.
+Perfect bonding requires continuous warping and continuous shear traction
+:math:`G\boldsymbol{q}\cdot\boldsymbol{n}` across each material interface.
+This traction vanishes on free boundaries. Equilibrium gives the weak form
+
+.. math::
+  \int_A G \nabla v \cdot \boldsymbol{q}\,dA = 0
+
+for every admissible test function :math:`v`. We fix the arbitrary constant
+by imposing :math:`\int_A G\omega_G\,dA=0`. Solving
+:math:`\mathbf{K}_G\boldsymbol{\omega}_G=\mathbf{F}_G` with this constraint
+gives the torsional rigidity and shear stresses due to torque :math:`M_{zz}`
+
+.. math::
+  GJ &= \int_A G(x^2+y^2)\,dA -
+    \boldsymbol{\omega}_G^{\mathrm{T}}\mathbf{F}_G \\
+  \boldsymbol{\tau} &= \frac{M_{zz}}{GJ} G\boldsymbol{q}.
+
+Here :math:`\boldsymbol{\omega}_G^{\mathrm{T}}\mathbf{F}_G` is equivalent to
+:math:`\boldsymbol{\omega}_G^{\mathrm{T}}\mathbf{K}_G\boldsymbol{\omega}_G`.
+The polar term uses the same origin as the warping calculation. The stored
+second moments of area for a composite section are weighted by :math:`E`.
+When Poisson's ratios differ, we therefore calculate the polar term
+weighted by :math:`G` separately.
+
+On straight-sided six-node triangles with nodes at the edge midpoints,
+the quadratic shape functions interpolate :math:`x^2+y^2` exactly. Taking
+the dot product of the constraint vector :math:`c_i=\int_A G N_i\,dA` with
+the squared nodal radii gives the polar term directly.
+
+For :math:`EJ`, ``sectionproperties`` uses :math:`E_e` for all three terms.
 When all materials have the same Poisson's ratio :math:`\nu`, the ratio
 
 .. math::
@@ -951,9 +1006,10 @@ When Poisson's ratios differ, weighting by :math:`E_e` instead of :math:`G_e`
 can change the warping function. Even if the warping function is unchanged,
 the conversion can still give an incorrect rigidity because each material's
 contribution to the polar second moment of area must be scaled individually.
-Torsional shear stresses also depend on the local shear modulus. See
-:ref:`composite torsion <label-composite-torsion>` for guidance on calculating
-:math:`GJ`.
+In this case ``sectionproperties`` solves a second system for :math:`\omega_G`.
+The elastic modulus weighted solution remains in use for the Trefftz shear
+centre and warping constant. See :ref:`composite torsion <label-composite-torsion>`
+for guidance on retrieving these results.
 
 Transverse Shear
 ~~~~~~~~~~~~~~~~
