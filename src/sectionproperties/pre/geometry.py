@@ -726,8 +726,9 @@ class Geometry:
             control_points=new_ctrl_point,
             tol=self.tol,
         )
-        new_geom.recovery_points = _transform_points(
-            self.recovery_points,
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
             lambda point: affinity.translate(point, x_offset, y_offset),
         )
 
@@ -785,8 +786,9 @@ class Geometry:
             control_points=new_ctrl_point,
             tol=self.tol,
         )
-        new_geom.recovery_points = _transform_points(
-            self.recovery_points,
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
             lambda point: affinity.rotate(
                 point,
                 angle,
@@ -862,8 +864,9 @@ class Geometry:
             control_points=new_ctrl_point,
             tol=self.tol,
         )
-        new_geom.recovery_points = _transform_points(
-            self.recovery_points,
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
             lambda point: affinity.scale(
                 point,
                 xfact=y_mirror,
@@ -1321,9 +1324,9 @@ class Geometry:
         and F.
 
         The recovery points are in the coordinates of the geometry, and are transformed
-        with it whenever it is shifted, aligned, rotated or mirrored. Points at a vertex
-        stay exactly on that vertex. The points are not kept by operations that change
-        the shape of the geometry.
+        with it whenever it is shifted, aligned, rotated or mirrored. A point that is
+        exactly on a vertex stays on that vertex. The points are not kept by operations
+        that change the shape of the geometry.
 
         Returns:
             Stress recovery points.
@@ -1337,15 +1340,10 @@ class Geometry:
     ) -> None:
         """Sets the recovery points.
 
-        A point that differs from a vertex of the geometry by round-off only is placed
-        on that vertex, so that it isn't just outside the section.
-
         Args:
             new_points: Recovery points to set
         """
-        self._recovery_points = _snap_to_vertices(
-            points=new_points, geom=self.geom, tol=self.tol
-        )
+        self._recovery_points = new_points
 
     def __or__(
         self,
@@ -2094,8 +2092,9 @@ class CompoundGeometry(Geometry):
         ]
 
         new_geom = CompoundGeometry(geoms=geoms_acc)
-        new_geom.recovery_points = _transform_points(
-            self.recovery_points,
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
             lambda point: affinity.translate(point, x_offset, y_offset),
         )
 
@@ -2149,8 +2148,9 @@ class CompoundGeometry(Geometry):
         ]
 
         new_geom = CompoundGeometry(geoms=geoms_acc)
-        new_geom.recovery_points = _transform_points(
-            self.recovery_points,
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
             lambda point: affinity.rotate(
                 point,
                 angle,
@@ -2203,8 +2203,9 @@ class CompoundGeometry(Geometry):
         ]
 
         new_geom = CompoundGeometry(geoms=geoms_acc)
-        new_geom.recovery_points = _transform_points(
-            self.recovery_points,
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
             lambda point: affinity.scale(
                 point,
                 xfact=-1.0 if axis == "y" else 1.0,
@@ -2801,58 +2802,39 @@ def round_polygon_vertices(
     return Polygon(rounded_exterior, rounded_interiors)
 
 
-def _transform_points(
-    points: list[tuple[float, float]] | list[Point],
+def _transform_recovery_points(
+    geom: Geometry,
+    new_geom: Geometry,
     transform: Callable[[Point], Point],
 ) -> list[tuple[float, float]]:
-    """Applies a transformation to a list of points.
+    """Returns the recovery points of a geometry after a transformation.
+
+    The vertices of the transformed geometry are rounded. A recovery point that is
+    exactly on a vertex therefore follows that vertex, so that it doesn't end up just
+    outside the section. All other points are transformed without rounding.
 
     Args:
-        points: List of points to transform
+        geom: Original geometry, with the recovery points
+        new_geom: Transformed geometry, with its vertices in the same order
         transform: Function that returns the transformed point
 
     Returns:
-        List of the coordinates of the transformed points
+        List of the coordinates of the transformed recovery points
     """
-    new_points = [transform(Point(point)) for point in points]
+    vertices = get_coordinates(geom.geom)
+    new_vertices = get_coordinates(new_geom.geom)
+    new_points: list[tuple[float, float]] = []
 
-    return [(point.x, point.y) for point in new_points]
+    for point in geom.recovery_points:
+        pt = Point(point)
+        matches = np.flatnonzero((vertices == (pt.x, pt.y)).all(axis=1))
 
-
-def _snap_to_vertices(
-    points: list[tuple[float, float]] | list[Point],
-    geom: Polygon | MultiPolygon,
-    tol: int,
-) -> list[tuple[float, float]] | list[Point]:
-    """Places points that coincide with a vertex of a geometry exactly on the vertex.
-
-    The vertices of a geometry are rounded, so a point that is calculated separately can
-    be just outside the geometry, even if it represents one of its vertices.
-
-    Args:
-        points: List of points
-        geom: Geometry with the vertices
-        tol: Number of decimals the vertices are rounded to
-
-    Returns:
-        List of points, in the same form as ``points``
-    """
-    vertices = get_coordinates(geom)
-    new_points: list[Any] = []
-
-    for point in points:
-        coords = get_coordinates(Point(point))[0]
-        # half a unit in the last decimal, and the round-off of large coordinates
-        limit = 0.5 * 10.0**-tol + 16 * np.finfo(float).eps * np.abs(coords).max()
-        distances = np.abs(vertices - coords).max(axis=1)
-
-        if len(distances) > 0 and distances.min() <= limit:
-            x, y = vertices[distances.argmin()]
-            new_points.append(
-                Point(x, y) if isinstance(point, Point) else (float(x), float(y))
-            )
+        if len(matches) > 0 and len(vertices) == len(new_vertices):
+            x, y = new_vertices[matches[0]]
+            new_points.append((float(x), float(y)))
         else:
-            new_points.append(point)
+            new_pt = transform(pt)
+            new_points.append((new_pt.x, new_pt.y))
 
     return new_points
 

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import pytest
-from shapely import Point, get_coordinates
+from shapely import Point, box, get_coordinates
 
 import sectionproperties.pre.library.nastran_sections as ns
 from sectionproperties.analysis import Section
-from sectionproperties.pre import CompoundGeometry
+from sectionproperties.pre import CompoundGeometry, Geometry
 from sectionproperties.pre.library import rectangular_section
 
 # recovery points C, D, E and F of Figures 9-106 to 9-109 (PBEAML figures for L section)
@@ -197,11 +197,39 @@ def test_recovery_points_on_vertices(name, dims):
             assert distance == 0 or distance > 1e-3
 
 
-def test_recovery_points_snap():
-    """Tests that only points that differ by round-off are moved to a vertex."""
-    geom = rectangular_section(d=2, b=1)
-    geom.recovery_points = [(1 + 1e-13, 2), (1 + 1e-9, 2), (0.5, 2)]
-    assert geom.recovery_points == [(1, 2), (1 + 1e-9, 2), (0.5, 2)]
+def test_recovery_points_unchanged():
+    """Tests that points set by the user near a vertex are not moved to it."""
+    points = [(0.04, 0.04), (-0.04, -0.04)]
+    geom = Geometry(box(0, 0, 1, 1), tol=1)
+    geom.recovery_points = points
+    assert geom.recovery_points == points
+    assert_points(
+        geom.shift_section(1, 2).recovery_points, [(1.04, 2.04), (0.96, 1.96)]
+    )
+
+    sec = Section(geom.create_mesh(mesh_sizes=0.05))
+    sec.calculate_geometric_properties()
+    inside, outside = sec.get_stress_at_points(pts=geom.recovery_points, mxx=1)
+    assert inside is not None
+    assert inside[0] == pytest.approx(-5.52)
+    assert outside is None
+
+
+def test_recovery_points_compound_tol():
+    """Tests that the points of a compound follow vertices with a lower precision."""
+    geom = Geometry(box(0, 0, 1, 1), tol=3) + Geometry(box(1, 0, 2, 1), tol=3)
+    geom.recovery_points = [(2, 0), (2, 1), (0.5, 0.5)]
+
+    shifted = geom.shift_section(x_offset=1 / 3)
+    assert shifted.recovery_points[:2] == [(2.333, 0), (2.333, 1)]
+    assert shifted.recovery_points[2] == pytest.approx((5 / 6, 0.5))
+
+    sec = Section(shifted.create_mesh(mesh_sizes=0.05))
+    sec.calculate_geometric_properties()
+
+    for stress in sec.get_stress_at_points(pts=shifted.recovery_points, n=1):
+        assert stress is not None
+        assert stress[0] == pytest.approx(0.5)
 
 
 def test_recovery_points_other_geometry():

@@ -3,11 +3,45 @@
 from __future__ import annotations
 
 import numpy as np
-from shapely import Polygon
+from shapely import Polygon, get_coordinates
 
 import sectionproperties.pre.geometry as geometry
 import sectionproperties.pre.library.utils as sp_utils
 import sectionproperties.pre.pre as pre
+
+
+def _place_on_vertices(
+    points: list[tuple[float, float]],
+    geom: geometry.Geometry,
+) -> list[tuple[float, float]]:
+    """Places the recovery points at the corners of a new section on its vertices.
+
+    The vertices of a geometry are rounded, but the calculated recovery points are not,
+    so a point at a corner can be just outside the section.
+
+    Args:
+        points: Calculated recovery points
+        geom: Section geometry
+
+    Returns:
+        Recovery points, with the points at a corner exactly on the vertex
+    """
+    vertices = get_coordinates(geom.geom)
+    # rounding of the vertices, and the round-off of large coordinates
+    limit = 0.5 * 10.0**-geom.tol + 16 * np.finfo(float).eps * np.abs(vertices).max()
+    new_points: list[tuple[float, float]] = []
+
+    for point in points:
+        distances = np.abs(vertices - point).max(axis=1)
+        idx = distances.argmin()
+
+        if distances[idx] <= limit:
+            x, y = vertices[idx]
+            new_points.append((float(x), float(y)))
+        else:
+            new_points.append(point)
+
+    return new_points
 
 
 def nastran_bar(
@@ -54,7 +88,7 @@ def nastran_bar(
     d = (0.5 * dim_1, -0.5 * dim_2)
     e = (-0.5 * dim_1, -0.5 * dim_2)
     f = (-0.5 * dim_1, 0.5 * dim_2)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -126,7 +160,7 @@ def nastran_box(
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d, e, f]
+        geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
         return geom
 
@@ -211,7 +245,7 @@ def nastran_box1(
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d, e, f]
+        geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
         return geom
 
@@ -278,7 +312,7 @@ def nastran_chan(
     e = (0.0, 0.0)
     f = (0.0, dim_2)
 
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -342,7 +376,7 @@ def nastran_chan1(
     d = (dim_1 + dim_2, 0.0)
     e = (0.0, 0.0)
     f = (0.0, dim_4)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -405,7 +439,7 @@ def nastran_chan2(
     d = (dim_4, 0.0)
     e = (0.0, 0.0)
     f = (0.0, dim_3)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -473,7 +507,7 @@ def nastran_cross(
     d_r = (dim_1 + dim_2, 0.5 * dim_3)
     e = (0.5 * (dim_1 + dim_2), 0.0)
     f = (0.0, 0.5 * dim_3)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -594,7 +628,7 @@ def nastran_fcross(
     d = (0.5 * dim_2, 0.0)
     e = (0.0, -0.5 * dim_1)
     f = (-0.5 * dim_2, 0.0)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -703,7 +737,7 @@ def nastran_dbox(
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d, e, f]
+        geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
         return geom
 
@@ -806,7 +840,7 @@ def nastran_gbox(
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d_r, e, f]
+        geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
         return geom
 
@@ -881,7 +915,7 @@ def nastran_h(
     d = (dim_1 + dim_2, 0.0)
     e = (0.0, 0.0)
     f = (0.0, dim_3)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -948,7 +982,7 @@ def nastran_hat(
     d = (2.0 * dim_4 + dim_3, 0.0)
     e = (0.0, 0.0)
     f = (dim_4, dim_1)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1022,7 +1056,7 @@ def nastran_hat1(
     e = (-0.5 * dim_3, dim_2)
     f = (0.5 * dim_3, dim_2)
 
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1081,7 +1115,7 @@ def nastran_hexa(
     d = (0.5 * dim_2, 0.0)
     e = (dim_2, 0.5 * dim_3)
     f = (0.0, 0.5 * dim_3)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1162,7 +1196,7 @@ def nastran_i(
     d = (dim_2, 0.0)
     e = (0.0, 0.0)
     f = (0.5 * (dim_2 - dim_3), dim_1)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1230,7 +1264,7 @@ def nastran_i1(
     d = (dim_1 + dim_2, 0.0)
     e = (0.0, 0.0)
     f = (0.0, dim_4)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1291,7 +1325,7 @@ def nastran_l(
     d = (dim_1, 0.0)
     e = (0.0, 0.0)
     f = (0.0, dim_2)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1348,7 +1382,7 @@ def nastran_rod(
     d_r = (dim_1, 0.0)
     e = (0.0, -dim_1)
     f = (-dim_1, 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1426,7 +1460,7 @@ def nastran_tee(
     d_r = (dim_1, dim_2)
     e = (0.5 * dim_1, 0.0)
     f = (0.0, dim_2)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1490,7 +1524,7 @@ def nastran_tee1(
     d = (dim_3, 0.0)
     e = (-dim_2, 0.5 * dim_1)
     f = (dim_3, dim_1)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1554,7 +1588,7 @@ def nastran_tee2(
     d = (dim_1, 0.0)
     e = (0.0, 0.0)
     f = (0.5 * (dim_1 - dim_4), dim_2)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1625,7 +1659,7 @@ def nastran_tube(
     d_r = (dim_1, 0.0)
     e = (0.0, -dim_1)
     f = (-dim_1, 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1697,7 +1731,7 @@ def nastran_tube2(
     d_r = (dim_1, 0.0)
     e = (0.0, -dim_1)
     f = (-dim_1, 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1762,6 +1796,6 @@ def nastran_zed(
     e = (dim_1, 0.0)
     f = (0.0, dim_4)
 
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
