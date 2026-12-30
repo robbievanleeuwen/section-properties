@@ -68,12 +68,11 @@ the I-beam. From simple statics, the maximum moment from the FBD will be 800,000
 in-lbs at the fixed end. Applying this moment to our section from before will allow
 computation of stress over the FEM.
 
-Peery quotes the peak value at 55.5 ksi, which is rounded to the nearest decimal
-place. The equation listed in the text gives 55,427.3 psi, as it uses the second moment
-of area rounded to 43.3 in\ :sup:`4`.
+Using the second moment of area rounded to 43.3 in\ :sup:`4`, the peak stress is
+55,427.3 psi:
 
 .. math::
-  f = \frac{My}{I} = \frac{800,000 \times 3}{43.3} = 55,427.3 \approx 55,400
+  f = \frac{My}{I} = \frac{800,000 \times 3}{43.3} = 55,427.3
 
 Without rounding, the second moment of area is 43\ :math:`\frac{1}{3}` in\ :sup:`4` and
 the theoretical value is 55,384.6 psi, which is the value calculated by
@@ -149,10 +148,10 @@ text, which also matches the computed value from the ``sectionproperties`` FEM.
 
 .. note::
   The stresses in the table result from :math:`M_x = 100,000` in-lbs and
-  :math:`M_y = 10,000` in-lbs, using the sign convention of the above equation, in which
-  a positive :math:`M_x` causes compression at positive :math:`y`. In
-  ``sectionproperties``, a positive :math:`M_{xx}` causes tension at positive :math:`y`.
-  The moments are therefore applied as ``mxx=-1e5`` and ``myy=1e4``.
+  :math:`M_y = 10,000` in-lbs in the above equation. Comparing this equation with the
+  global axis bending equation used by ``sectionproperties`` (see :doc:`theory`) gives
+  ``mxx = -Mx`` and ``myy = My``. The moments are therefore applied as ``mxx=-1e5`` and
+  ``myy=1e4``.
 
 .. figure:: ../_static/validation/peery_7-2-1_2.png
   :width: 40%

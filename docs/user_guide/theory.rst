@@ -277,7 +277,7 @@ cartesian element [Pilkey]_. The transformation formula for integrals is:
 
 .. math::
   \int_{\Omega} f(x,y) \, dx \, dy &= \int_{\Omega_r} f(\eta, \xi, \zeta) \, J \, d\eta \, d\xi \, d\zeta \\
-  &= \sum_i^n w_i f(\eta_i, \xi_i, \zeta_i) \, J_i
+  &\approx \sum_i^n w_i f(\eta_i, \xi_i, \zeta_i) \, J_i
 
 where the sum is taken over the integration points, :math:`w_i` is the weight of the
 current integration point and :math:`J_i` is the Jacobian at the current integration
@@ -701,8 +701,8 @@ where :math:`\textbf{F}` is the global load vector determined for the torsion pr
 becomes:
 
 .. math::
-  x_s &= \frac{1}{\Delta_s} \Bigg[\Bigg(\frac{\nu}{2} \sum_{i=1}^4 w_i (I_{\overline{yy}} \textbf{N}_i \textbf{x}_e + I_{\overline{xy}} \textbf{N}_i \textbf{y}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) - \textbf{F}^{\rm T} \boldsymbol{\Phi} \Bigg] \\
-  y_s &= \frac{1}{\Delta_s} \Bigg[ \Bigg(\frac{\nu}{2} \sum_{i=1}^4 w_i (I_{\overline{xx}} \textbf{N}_i \textbf{y}_e + I_{\overline{xy}} \textbf{N}_i \textbf{x}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) + \textbf{F}^{\rm T} \boldsymbol{\Psi} \Bigg]
+  x_s &= \frac{1}{\Delta_s} \Bigg[\Bigg(\frac{\nu}{2} \sum_e \sum_{i=1}^4 w_i (I_{\overline{yy}} \textbf{N}_i \textbf{x}_e + I_{\overline{xy}} \textbf{N}_i \textbf{y}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) - \textbf{F}^{\rm T} \boldsymbol{\Phi} \Bigg] \\
+  y_s &= \frac{1}{\Delta_s} \Bigg[ \Bigg(\frac{\nu}{2} \sum_e \sum_{i=1}^4 w_i (I_{\overline{xx}} \textbf{N}_i \textbf{y}_e + I_{\overline{xy}} \textbf{N}_i \textbf{x}_e)\Big((\textbf{N}_i \textbf{x}_e)^2 + (\textbf{N}_i \textbf{y}_e)^2 \Big) J_e \Bigg) + \textbf{F}^{\rm T} \boldsymbol{\Psi} \Bigg]
 
 **Trefftz's Definition:** Using thin walled assumptions, the shear centre coordinates
 according to Trefftz's definition are given by:
@@ -746,7 +746,7 @@ where the shear areas are related to :math:`\kappa_x` and :math:`\kappa_y` by:
 The finite element formulation of the shear deformation coefficients is described below:
 
 .. math::
-  \kappa_x &= \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
+  \kappa_x &\approx \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
   \begin{bmatrix}
     d_{1,i} \\
     d_{2,i} \\
@@ -755,7 +755,7 @@ The finite element formulation of the shear deformation coefficients is describe
     d_{1,i} \\
     d_{2,i} \\
   \end{bmatrix}\right) J_e \\
-  \kappa_y &= \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Phi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
+  \kappa_y &\approx \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Phi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
   \begin{bmatrix}
     h_{1,i} \\
     h_{2,i} \\
@@ -764,7 +764,7 @@ The finite element formulation of the shear deformation coefficients is describe
     h_{1,i} \\
     h_{2,i} \\
   \end{bmatrix}\right) J_e \\
-  \kappa_{xy} &= \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
+  \kappa_{xy} &\approx \sum_e \sum_{i=1}^4 w_i \left(\boldsymbol{\Psi}^{e\rm{T}} \textbf{B}_i^{\rm{T}} - \frac{\nu}{2}
   \begin{bmatrix}
     d_{1,i} \\
     d_{2,i} \\
@@ -787,7 +787,7 @@ where the warping moments are calculated as follows:
 
 .. math::
   Q_{\omega} &= \int_{\Omega} \omega \, d\Omega = \sum_e \sum_{i=1}^4 w_i \textbf{N}_i \boldsymbol{\omega}_e J_e \\
-  I_{\omega} &= \int_{\Omega} \omega^2 \, d\Omega = \sum_e \sum_{i=1}^4 w_i (\textbf{N}_i \boldsymbol{\omega}_e)^2 J_e
+  I_{\omega} &= \int_{\Omega} \omega^2 \, d\Omega \approx \sum_e \sum_{i=1}^4 w_i (\textbf{N}_i \boldsymbol{\omega}_e)^2 J_e
 
 Monosymmetry Constants
 ~~~~~~~~~~~~~~~~~~~~~~
@@ -955,7 +955,7 @@ The expression for section properties after the application of numerical integra
 then becomes:
 
 .. math::
-  \int f(x,y) \, d \widetilde{A} = \sum_i^n w_i f(\eta_i, \xi_i, \zeta_i) \, J_i E_e
+  \int f(x,y) \, d \widetilde{A} \approx \sum_e \sum_i^n w_i f(\eta_i, \xi_i, \zeta_i) \, J_i E_e
 
 Saint-Venant Torsion
 ~~~~~~~~~~~~~~~~~~~~
