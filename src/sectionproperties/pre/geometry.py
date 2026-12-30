@@ -19,6 +19,7 @@ from shapely import (
     Point,
     Polygon,
     affinity,
+    get_coordinates,
     line_merge,  # pyright: ignore [reportUnknownVariableType]
     shared_paths,  # pyright: ignore [reportUnknownVariableType]
 )
@@ -725,7 +726,7 @@ class Geometry:
             control_points=new_ctrl_point,
             tol=self.tol,
         )
-        new_geom.recovery_points = transform_points(
+        new_geom.recovery_points = _transform_points(
             self.recovery_points,
             lambda point: affinity.translate(point, x_offset, y_offset),
         )
@@ -784,12 +785,12 @@ class Geometry:
             control_points=new_ctrl_point,
             tol=self.tol,
         )
-        new_geom.recovery_points = transform_points(
+        new_geom.recovery_points = _transform_points(
             self.recovery_points,
             lambda point: affinity.rotate(
                 point,
                 angle,
-                origin_coordinates(self.geom, rot_point),
+                rot_point,  # pyright: ignore [reportArgumentType]
                 use_radians,
             ),
         )
@@ -861,13 +862,13 @@ class Geometry:
             control_points=new_ctrl_point,
             tol=self.tol,
         )
-        new_geom.recovery_points = transform_points(
+        new_geom.recovery_points = _transform_points(
             self.recovery_points,
             lambda point: affinity.scale(
                 point,
                 xfact=y_mirror,
                 yfact=x_mirror,
-                origin=origin_coordinates(self.geom, m_pt),
+                origin=m_pt,  # pyright: ignore [reportArgumentType]
             ),
         )
 
@@ -1320,8 +1321,9 @@ class Geometry:
         and F.
 
         The recovery points are in the coordinates of the geometry, and are transformed
-        with it whenever it is shifted, aligned, rotated or mirrored. They are not kept
-        by operations that change the shape of the geometry.
+        with it whenever it is shifted, aligned, rotated or mirrored. Points at a vertex
+        stay exactly on that vertex. The points are not kept by operations that change
+        the shape of the geometry.
 
         Returns:
             Stress recovery points.
@@ -1335,19 +1337,15 @@ class Geometry:
     ) -> None:
         """Sets the recovery points.
 
+        A point that differs from a vertex of the geometry by round-off only is placed
+        on that vertex, so that it isn't just outside the section.
+
         Args:
-            new_points: Recovering points to set
+            new_points: Recovery points to set
         """
-        self._recovery_points = new_points
-
-    @recovery_points.getter
-    def recovery_points(self) -> list[tuple[float, float]] | list[Point]:
-        """Returns the recovery points.
-
-        Returns:
-            Recovery points
-        """
-        return self._recovery_points
+        self._recovery_points = _snap_to_vertices(
+            points=new_points, geom=self.geom, tol=self.tol
+        )
 
     def __or__(
         self,
@@ -2096,7 +2094,7 @@ class CompoundGeometry(Geometry):
         ]
 
         new_geom = CompoundGeometry(geoms=geoms_acc)
-        new_geom.recovery_points = transform_points(
+        new_geom.recovery_points = _transform_points(
             self.recovery_points,
             lambda point: affinity.translate(point, x_offset, y_offset),
         )
@@ -2151,12 +2149,12 @@ class CompoundGeometry(Geometry):
         ]
 
         new_geom = CompoundGeometry(geoms=geoms_acc)
-        new_geom.recovery_points = transform_points(
+        new_geom.recovery_points = _transform_points(
             self.recovery_points,
             lambda point: affinity.rotate(
                 point,
                 angle,
-                origin_coordinates(self.geom, rot_point),
+                rp,  # pyright: ignore [reportArgumentType]
                 use_radians,
             ),
         )
@@ -2205,13 +2203,13 @@ class CompoundGeometry(Geometry):
         ]
 
         new_geom = CompoundGeometry(geoms=geoms_acc)
-        new_geom.recovery_points = transform_points(
+        new_geom.recovery_points = _transform_points(
             self.recovery_points,
             lambda point: affinity.scale(
                 point,
                 xfact=-1.0 if axis == "y" else 1.0,
                 yfact=-1.0 if axis == "x" else 1.0,
-                origin=origin_coordinates(self.geom, mirror_point),
+                origin=mirror_point,  # pyright: ignore [reportArgumentType]
             ),
         )
 
@@ -2803,33 +2801,7 @@ def round_polygon_vertices(
     return Polygon(rounded_exterior, rounded_interiors)
 
 
-def origin_coordinates(
-    geom: Polygon | MultiPolygon,
-    origin: tuple[float, float] | str,
-) -> tuple[float, float]:
-    """Returns the coordinates of the origin of an affine transformation.
-
-    Args:
-        geom: Geometry that is transformed
-        origin: An (``x``, ``y``) coordinate, ``"center"`` for the center of the
-            bounding box of ``geom``, or ``"centroid"`` for its centroid
-
-    Returns:
-        Coordinates of the origin
-    """
-    if not isinstance(origin, str):
-        point = Point(origin)
-    elif origin == "centroid":
-        point = geom.centroid
-    else:
-        x_min, y_min, x_max, y_max = geom.bounds
-
-        return (x_min + x_max) / 2, (y_min + y_max) / 2
-
-    return point.x, point.y
-
-
-def transform_points(
+def _transform_points(
     points: list[tuple[float, float]] | list[Point],
     transform: Callable[[Point], Point],
 ) -> list[tuple[float, float]]:
@@ -2845,6 +2817,44 @@ def transform_points(
     new_points = [transform(Point(point)) for point in points]
 
     return [(point.x, point.y) for point in new_points]
+
+
+def _snap_to_vertices(
+    points: list[tuple[float, float]] | list[Point],
+    geom: Polygon | MultiPolygon,
+    tol: int,
+) -> list[tuple[float, float]] | list[Point]:
+    """Places points that coincide with a vertex of a geometry exactly on the vertex.
+
+    The vertices of a geometry are rounded, so a point that is calculated separately can
+    be just outside the geometry, even if it represents one of its vertices.
+
+    Args:
+        points: List of points
+        geom: Geometry with the vertices
+        tol: Number of decimals the vertices are rounded to
+
+    Returns:
+        List of points, in the same form as ``points``
+    """
+    vertices = get_coordinates(geom)
+    new_points: list[Any] = []
+
+    for point in points:
+        coords = get_coordinates(Point(point))[0]
+        # half a unit in the last decimal, and the round-off of large coordinates
+        limit = 0.5 * 10.0**-tol + 16 * np.finfo(float).eps * np.abs(coords).max()
+        distances = np.abs(vertices - coords).max(axis=1)
+
+        if len(distances) > 0 and distances.min() <= limit:
+            x, y = vertices[distances.argmin()]
+            new_points.append(
+                Point(x, y) if isinstance(point, Point) else (float(x), float(y))
+            )
+        else:
+            new_points.append(point)
+
+    return new_points
 
 
 def check_geometry_overlaps(

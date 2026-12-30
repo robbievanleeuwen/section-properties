@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import pytest
-from shapely import Point
+from shapely import Point, get_coordinates
 
 import sectionproperties.pre.library.nastran_sections as ns
+from sectionproperties.analysis import Section
 from sectionproperties.pre import CompoundGeometry
 from sectionproperties.pre.library import rectangular_section
 
@@ -148,6 +149,59 @@ def test_recovery_points_compound_center():
         geom.mirror_section("y").recovery_points,
         [(2, 0), (-2, 0), (0.75, 2), (-0.75, 2)],
     )
+
+    # the plate (second region) moves to the top, with points C and D
+    mirrored = geom.mirror_section("x")
+    assert mirrored.geoms[1].geom.bounds == pytest.approx((-2, 1.625, 2, 2))
+    assert_points(mirrored.recovery_points, [(-2, 2), (2, 2), (-0.75, 0), (0.75, 0)])
+
+    # the mirror point can also be a list
+    assert_points(
+        geom.mirror_section("y", [0, 0]).recovery_points,
+        [(2, 0), (-2, 0), (0.75, 2), (-0.75, 2)],
+    )
+
+
+@pytest.mark.parametrize(
+    ("geom", "area"),
+    [
+        (ns.nastran_chan(2, 4, 0.25, 0.5).rotate_section(33), 2.75),
+        (ns.nastran_h(2.2, 1.1, 3.3, 0.25), 4.18),
+    ],
+)
+def test_recovery_points_stress(geom, area):
+    """Tests that the stress is found at the corners, also if they are rounded."""
+    sec = Section(geom.create_mesh(mesh_sizes=0.15))
+    sec.calculate_geometric_properties()
+
+    for stress in sec.get_stress_at_points(pts=geom.recovery_points, n=1):
+        assert stress is not None
+        assert stress[0] == pytest.approx(1 / area)
+
+
+@pytest.mark.parametrize(("name", "dims"), [section[:2] for section in sections])
+def test_recovery_points_on_vertices(name, dims):
+    """Tests that recovery points at a vertex are exactly on that vertex."""
+    geom = getattr(ns, f"nastran_{name}")(*dims)
+
+    for new_geom in [
+        geom,
+        geom.shift_section(0.1, 0.7),
+        geom.mirror_section("x", "centroid"),
+        geom.rotate_section(33).shift_section(12345.678, 0.3),
+    ]:
+        vertices = get_coordinates(new_geom.geom)
+
+        for point in new_geom.recovery_points:
+            distance = abs(vertices - point).max(axis=1).min()
+            assert distance == 0 or distance > 1e-3
+
+
+def test_recovery_points_snap():
+    """Tests that only points that differ by round-off are moved to a vertex."""
+    geom = rectangular_section(d=2, b=1)
+    geom.recovery_points = [(1 + 1e-13, 2), (1 + 1e-9, 2), (0.5, 2)]
+    assert geom.recovery_points == [(1, 2), (1 + 1e-9, 2), (0.5, 2)]
 
 
 def test_recovery_points_other_geometry():

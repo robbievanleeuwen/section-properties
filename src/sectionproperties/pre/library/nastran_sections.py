@@ -499,6 +499,9 @@ def nastran_fcross(
         This section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
         editions).
 
+        Its recovery points, at the middle of the four outer edges, are the convention
+        used here.
+
     Args:
         dim_1: Depth (y) of flanged cruciform
         dim_2: Width (x) of flanged cruciform
@@ -724,8 +727,11 @@ def nastran_gbox(
 
     .. note::
 
-        This section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
+        The geometry is that of the GBOX section in the ASTROS documentation. This
+        section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
         editions).
+
+        Its recovery points, at the four outer corners, are the convention used here.
 
     Args:
         dim_1: Width (x) of the GBOX-section
