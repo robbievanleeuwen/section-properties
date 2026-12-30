@@ -158,9 +158,9 @@ files using the
     individually using ``Geometry.from_dxf()``, then combine the regions using the ``+``
     operator.
 
-    A region inside a hole may not be imported. Check the area calculated by the
-    analysis if such a region is added using the ``+`` operator, as the hole may also
-    remove the region inside it from the mesh.
+    If a region lies inside a hole, importing all outlines from one file may
+    omit the inner region. Check that the imported geometry contains all expected
+    regions before meshing.
 
 .. _label-geometry-3dm:
 
