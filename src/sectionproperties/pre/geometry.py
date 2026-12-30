@@ -675,7 +675,11 @@ class Geometry:
             return (xmin + xmax) / 2, (ymin + ymax) / 2
         if point == "centroid" and not self.geom.is_empty:
             return self.calculate_centroid()
-        return point
+        match point:
+            case [x, y]:
+                return x, y
+            case _:
+                return point
 
     def shift_section(
         self,

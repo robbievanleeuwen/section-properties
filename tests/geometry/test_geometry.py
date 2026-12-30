@@ -933,6 +933,12 @@ def test_compound_rotate(unit_square_compound):
     )
 
 
+def test_mirror_list_origin():
+    """Preserve list origins for reflections."""
+    geom = Geometry(box(0, 0, 4, 1))
+    assert geom.mirror_section("y", [0, 0]).geom.equals(box(-4, 0, 0, 1))
+
+
 def test_compound_mirror(unit_square_compound):
     """Tests the mirror method for CompoundGeometry."""
     geom = unit_square_compound
