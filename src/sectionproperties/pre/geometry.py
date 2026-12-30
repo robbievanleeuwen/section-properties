@@ -23,7 +23,7 @@ from shapely import (
     line_merge,  # pyright: ignore [reportUnknownVariableType]
     shared_paths,  # pyright: ignore [reportUnknownVariableType]
 )
-from shapely.ops import split, unary_union
+from shapely.ops import polygonize, split, unary_union
 
 import sectionproperties.post.post as post
 import sectionproperties.pre.bisect_section as bisect
@@ -31,9 +31,6 @@ import sectionproperties.pre.pre as pre
 
 if TYPE_CHECKING:
     import matplotlib.axes
-
-
-SCALE_CONSTANT = 1e-9
 
 
 class Geometry:
@@ -2397,7 +2394,8 @@ class CompoundGeometry(Geometry):
         """Creates geometry data from shapely data.
 
         Converts the ``shapely.Polygon`` objects stored in ``self.geoms`` into lists of
-        points, facets, control_points, and hole points.
+        points, facets, control_points, and hole points. Each bounded void gets one
+        hole point, even when it surrounds another material region.
         """
         self.points: list[tuple[float, float]] = []
         self.facets: list[tuple[int, int]] = []
@@ -2434,27 +2432,21 @@ class CompoundGeometry(Geometry):
             for control_point in geom.control_points:
                 self.control_points.append(control_point)
 
-        # Determine if new holes have been created or if existing
-        # holes have been destroyed (or "filled in").
-        resultant_holes: list[tuple[float, float]] = []
-        unionized_poly = unary_union([geom.geom for geom in self.geoms])
-        buffer_amount = unionized_poly.area * SCALE_CONSTANT
-        unionized_poly = unionized_poly.buffer(buffer_amount)
+        # Rebuild closed faces from the combined boundary. This also finds
+        # voids enclosed by components that meet only at vertices.
+        solid = unary_union([geom.geom for geom in self.geoms])
+        if solid.is_empty:
+            return
 
-        if isinstance(unionized_poly, MultiPolygon):
-            for poly in unionized_poly.geoms:
-                for interior in poly.interiors:
-                    rp: Point = Polygon(interior).representative_point()
-                    coords = rp.coords[0]
-                    resultant_holes.append(coords)  # pyright: ignore [reportArgumentType]
-
-        elif isinstance(unionized_poly, Polygon):  # pyright: ignore [reportUnnecessaryIsInstance]
-            if Geometry(unionized_poly).holes:
-                resultant_holes = Geometry(geom=unionized_poly).holes
-            else:  # Holes have been destroyed through operations
-                resultant_holes = []
-
-        self.holes = resultant_holes
+        # Split the linework at contacts before identifying bounded faces.
+        edges = unary_union(solid.boundary)
+        for face in polygonize(edges):
+            point = face.representative_point()
+            if not face.contains(point):
+                msg = "Cannot locate an interior point for a cross-section face."
+                raise ValueError(msg)
+            if solid.disjoint(point):
+                self.holes.append((float(point.x), float(point.y)))
 
     def calculate_perimeter(self) -> float:
         """Returns the length of the exterior perimeter of the CompoundGeometry.
