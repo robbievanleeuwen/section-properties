@@ -950,3 +950,85 @@ def test_compound_align_center(unit_square_compound):
 
     with pytest.raises(ValueError, match="align_to must be either a Geometry object"):
         geom_shift = geom.align_center(1.5)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "area"),
+    [(10, 10, 1700), (20, 22.5, 2050)],
+)
+def test_compound_insert(width, height, area):
+    """Check the material locations even when the bar and gap have equal areas."""
+    frame_mat = Material("frame", 20, 0.2, 1, 1, "b")
+    bar_mat = Material("bar", 3, 0.2, 1, 1, "r")
+    opening = box(-15, -15, 15, 15)
+    frame = Geometry(box(-25, -25, 25, 25) - opening, material=frame_mat)
+    bar = Geometry(box(-width / 2, -height / 2, width / 2, height / 2), bar_mat)
+
+    for geom in (frame + bar, bar + frame):
+        (seed,) = geom.holes
+        assert (opening - bar.geom).contains(Point(seed))
+        sec = Section(geom.create_mesh(mesh_sizes=[20]))
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(area)
+        for region in (frame, bar):
+            triangles = [
+                Polygon(el.coords[:, :3].T)
+                for el in sec.elements
+                if el.material == region.material
+            ]
+            assert sum(p.area for p in triangles) == pytest.approx(region.geom.area)
+            assert all(region.geom.covers(p) for p in triangles)
+
+
+@pytest.mark.parametrize("diameters", [(100, 60), (100, 60, 30)])
+def test_compound_nested_tubes(diameters):
+    """Each annulus and the innermost bore must be empty in either order."""
+    tubes = [steel_sections.circular_hollow_section(d, 5, 32) for d in diameters]
+    voids = [Polygon(t.geom.interiors[0]) for t in tubes]
+    for i, inner in enumerate(tubes[1:]):
+        voids[i] = voids[i] - Polygon(inner.geom.exterior)
+
+    for regions in (tubes, tubes[::-1]):
+        geom = CompoundGeometry(regions)
+        assert len(geom.holes) == len(voids)
+        for void in voids:
+            assert sum(void.contains(Point(p)) for p in geom.holes) == 1
+
+        sec = Section(geom.create_mesh(mesh_sizes=[20]))
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(sum(t.geom.area for t in tubes))
+
+
+def test_compound_divided_opening():
+    """A divider creates two voids, each with its own solid island."""
+    opening = box(1, 1, 9, 9)
+    frame = Geometry(box(0, 0, 10, 10) - opening)
+    divider = Geometry(box(4, 1, 6, 9))
+    left = Geometry(box(2, 4, 3, 6))
+    right = Geometry(box(7, 4, 8, 6))
+    geom = frame + divider + left + right
+    assert len(geom.holes) == 2
+    sec = Section(geom.create_mesh(mesh_sizes=[1]))
+    sec.calculate_geometric_properties()
+    assert sec.get_area() == pytest.approx(36 + 16 + 2 + 2)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1000.0])
+def test_narrow_clearance(scale):
+    """Changing length units must preserve the gap around a close-fitting insert."""
+    frame = Geometry(
+        Polygon(
+            box(0, 0, 50 * scale, 50 * scale).exterior,
+            [box(10 * scale, 10 * scale, 40 * scale, 40 * scale).exterior],
+        )
+    )
+    lo, hi = 10.001 * scale, 39.999 * scale
+    insert = Geometry(box(lo, lo, hi, hi))
+    for geom in (frame + insert, insert + frame):
+        assert len(geom.holes) == 1
+        gap = Polygon(frame.geom.interiors[0]) - insert.geom
+        assert gap.contains(Point(geom.holes[0]))
+        geom.create_mesh(mesh_sizes=[0], coarse=True)
+        sec = Section(geom)
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(2499.880004 * scale**2, rel=1e-10)
