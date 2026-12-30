@@ -788,6 +788,18 @@ def test_rotate_control_point():
     check.almost_equal(geom.control_points[0][1], 0.75)
 
 
+@pytest.mark.parametrize(
+    ("origin", "x", "y"), [("center", 5, 2.5), ("centroid", 3, 1.5)]
+)
+def test_transform_assigned_control_point(origin, x, y):
+    """The triangle's bounding box center and centroid are distinct."""
+    geom = Geometry(Polygon([(0, 0), (6, 0), (0, 3)]), control_points=(1, 0.5))
+
+    assert geom.rotate_section(180, origin).control_points[0] == pytest.approx((x, y))
+    assert geom.mirror_section("x", origin).control_points[0] == pytest.approx((1, y))
+    assert geom.mirror_section("y", origin).control_points[0] == pytest.approx((x, 0.5))
+
+
 def test_split_section(unit_square):
     """Tests the split_section() method."""
     point_i = (0.5, 0.5)
@@ -921,6 +933,12 @@ def test_compound_rotate(unit_square_compound):
     )
 
 
+def test_mirror_list_origin():
+    """Preserve list origins for reflections."""
+    geom = Geometry(box(0, 0, 4, 1))
+    assert geom.mirror_section("y", [0, 0]).geom.equals(box(-4, 0, 0, 1))
+
+
 def test_compound_mirror(unit_square_compound):
     """Tests the mirror method for CompoundGeometry."""
     geom = unit_square_compound
@@ -929,6 +947,24 @@ def test_compound_mirror(unit_square_compound):
     assert geom_mir.geoms[0].geom.equals(
         Polygon([(0, 0), (-0.5, 0), (-0.5, 1), (0, 1)]),
     )
+
+
+@pytest.mark.parametrize(
+    ("origin", "point"), [("center", (2, 1.5)), ("centroid", (1.5, 1))]
+)
+def test_compound_transform_origin(origin, point):
+    """Both regions of the L section must move about the same point."""
+    plate = Geometry(box(0, 0, 4, 1), control_points=(3, 0.25))
+    section = plate + Geometry(box(0, 1, 1, 3))
+
+    for actual, expected in [
+        (section.rotate_section(180, origin), section.rotate_section(180, point)),
+        (section.mirror_section("x", origin), section.mirror_section("x", point)),
+        (section.mirror_section("y", origin), section.mirror_section("y", point)),
+    ]:
+        for region, target in zip(actual.geoms, expected.geoms, strict=True):
+            assert region.geom.equals(target.geom)
+        assert actual.geoms[0].control_points == expected.geoms[0].control_points
 
 
 def test_compound_align_center(unit_square_compound):

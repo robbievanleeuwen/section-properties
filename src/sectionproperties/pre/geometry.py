@@ -19,7 +19,6 @@ from shapely import (
     Point,
     Polygon,
     affinity,
-    box,  # pyright: ignore [reportUnknownVariableType]
     line_merge,  # pyright: ignore [reportUnknownVariableType]
     shared_paths,  # pyright: ignore [reportUnknownVariableType]
 )
@@ -663,6 +662,22 @@ class Geometry:
 
         return self.shift_section(x_offset=shift_x, y_offset=shift_y)
 
+    def _transform_origin(
+        self,
+        point: tuple[float, float] | str,
+    ) -> tuple[float, float] | str:
+        """Resolve a named origin on the whole section before moving its parts."""
+        if point == "center":
+            xmin, xmax, ymin, ymax = self.calculate_extents()
+            return (xmin + xmax) / 2, (ymin + ymax) / 2
+        if point == "centroid" and not self.geom.is_empty:
+            return self.calculate_centroid()
+        match point:
+            case [x, y]:
+                return x, y
+            case _:
+                return point
+
     def shift_section(
         self,
         x_offset: float = 0.0,
@@ -721,9 +736,9 @@ class Geometry:
         Args:
             angle: Angle (degrees by default) by which to rotate the section. A positive
                 angle leads to a counter-clockwise rotation.
-            rot_point: Point (``x``, ``y``) about which to rotate the section. If not
-                provided, will rotate about the "center" of the geometry's bounding box.
-                Defaults to ``"center"``.
+            rot_point: Rotation origin (``x``, ``y``), ``"center"`` for the
+                center of the entire section's bounding box (default), or
+                ``"centroid"`` for the area centroid of the entire section.
             use_radians: Boolean to indicate whether ``angle`` is in degrees or radians.
                 If True, ``angle`` is interpreted as radians. Defaults to ``False``.
 
@@ -740,19 +755,14 @@ class Geometry:
                 geom = i_section(d=203, b=133, t_f=7.8, t_w=5.8, r=8.9, n_r=8)
                 geom.rotate_section(angle=-30).plot_geometry()
         """
+        rot_point = self._transform_origin(rot_point)
         new_ctrl_point = None
 
         if self.assigned_control_point:
-            if rot_point == "center":
-                centre = box(*self.geom.bounds).centroid
-                rotate_point = centre.x, centre.y
-            else:
-                rotate_point = rot_point
-
             new_ctrl_point_geom = affinity.rotate(
                 self.assigned_control_point,
                 angle,
-                rotate_point,  # pyright: ignore [reportArgumentType]
+                rot_point,  # pyright: ignore [reportArgumentType]
                 use_radians,
             )
             new_ctrl_point = new_ctrl_point_geom.x, new_ctrl_point_geom.y
@@ -774,9 +784,9 @@ class Geometry:
         Args:
             axis: Axis about which to mirror the geometry, ``"x"`` or ``"y"``. Defaults
                 to ``"x"``.
-            mirror_point: Point about which to mirror the geometry (``x``, ``y``). If no
-                point is provided, mirrors the geometry about the center of the shape's
-                bounding box. Defaults to ``"center"``.
+            mirror_point: Point on the mirror axis as coordinates (``x``, ``y``),
+                ``"center"`` for the center of the entire section's bounding box
+                (default), or ``"centroid"`` for its area centroid.
 
         Returns:
             New Geometry object mirrored on ``axis`` about ``mirror_point``
@@ -796,13 +806,7 @@ class Geometry:
         """
         x_mirror = 1.0
         y_mirror = 1.0
-        m_pt: tuple[float, float] | str
-
-        if mirror_point != "center" and not isinstance(mirror_point, str):
-            x, y = mirror_point
-            m_pt = (x, y)
-        else:
-            m_pt = mirror_point
+        m_pt = self._transform_origin(mirror_point)
 
         if axis == "x":
             x_mirror = -x_mirror
@@ -825,7 +829,7 @@ class Geometry:
                 xfact=y_mirror,
                 yfact=x_mirror,
                 zfact=1.0,
-                origin=mirror_point,  # pyright: ignore [reportArgumentType]
+                origin=m_pt,  # pyright: ignore [reportArgumentType]
             )
             new_ctrl_point = new_ctrl_point_geom.x, new_ctrl_point_geom.y
 
@@ -2069,9 +2073,9 @@ class CompoundGeometry(Geometry):
         Args:
             angle: Angle (degrees by default) by which to rotate the section. A
                 positive angle leads to a counter-clockwise rotation.
-            rot_point: Point (``x``, ``y``) about which to rotate the section. If not
-                provided, will rotate about the center of the compound geometry's
-                bounding box. Defaults to ``"center"``.
+            rot_point: Rotation origin (``x``, ``y``), ``"center"`` for the
+                center of the entire section's bounding box (default), or
+                ``"centroid"`` for the area centroid of the entire section.
             use_radians: Boolean to indicate whether ``angle`` is in degrees or radians.
                 If True, ``angle`` is interpreted as radians. Defaults to ``False``.
 
@@ -2095,12 +2099,7 @@ class CompoundGeometry(Geometry):
                 )
                 compound.rotate_section(angle=-30).plot_geometry()
         """
-        if rot_point == "center":
-            centre = box(*MultiPolygon(self.geom).bounds).centroid
-            rp = centre.x, centre.y
-        else:
-            rp = rot_point
-
+        rp = self._transform_origin(rot_point)
         geoms_acc = [
             geom.rotate_section(angle=angle, rot_point=rp, use_radians=use_radians)
             for geom in self.geoms
@@ -2118,9 +2117,9 @@ class CompoundGeometry(Geometry):
         Args:
             axis: Axis about which to mirror the geometry, ``"x"`` or ``"y"``. Defaults
                 to ``"x"``.
-            mirror_point: Point about which to mirror the geometry (``x``, ``y``). If no
-                point is provided, mirrors the geometry about the center of the shape's
-                bounding box. Defaults to ``"center"``.
+            mirror_point: Point on the mirror axis as coordinates (``x``, ``y``),
+                ``"center"`` for the center of the entire section's bounding box
+                (default), or ``"centroid"`` for its area centroid.
 
         Returns:
             CompoundGeometry object mirrored on ``axis`` about ``mirror_point``
@@ -2143,6 +2142,7 @@ class CompoundGeometry(Geometry):
                 )
                 compound.mirror_section(axis="y", mirror_point=(0,0)).plot_geometry()
         """
+        mirror_point = self._transform_origin(mirror_point)
         geoms_acc = [
             geom.mirror_section(axis=axis, mirror_point=mirror_point)
             for geom in self.geoms
