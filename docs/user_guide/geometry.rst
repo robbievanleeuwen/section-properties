@@ -348,6 +348,12 @@ Bridge Sections
 NASTRAN Sections
 """"""""""""""""
 
+These sections have the shapes, dimensions and stress recovery points of the ``PBARL``
+and ``PBEAML`` entries in the MSC Nastran Quick Reference Guide. The exceptions are
+``FCROSS`` and ``GBOX``, which are not in that reference guide (2024.1 and 2025.1
+editions). The geometry of ``GBOX`` is that of the ASTROS documentation. The stress
+recovery points of both are the conventions used here.
+
 .. autosummary::
     :nosignatures:
 

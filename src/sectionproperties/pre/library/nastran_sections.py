@@ -3,11 +3,45 @@
 from __future__ import annotations
 
 import numpy as np
-from shapely import Polygon
+from shapely import Polygon, get_coordinates
 
 import sectionproperties.pre.geometry as geometry
 import sectionproperties.pre.library.utils as sp_utils
 import sectionproperties.pre.pre as pre
+
+
+def _place_on_vertices(
+    points: list[tuple[float, float]],
+    geom: geometry.Geometry,
+) -> list[tuple[float, float]]:
+    """Places the recovery points at the corners of a new section on its vertices.
+
+    The vertices of a geometry are rounded, but the calculated recovery points are not,
+    so a point at a corner can be just outside the section.
+
+    Args:
+        points: Calculated recovery points
+        geom: Section geometry
+
+    Returns:
+        Recovery points, with the points at a corner exactly on the vertex
+    """
+    vertices = get_coordinates(geom.geom)
+    # rounding of the vertices, and the round-off of large coordinates
+    limit = 0.5 * 10.0**-geom.tol + 16 * np.finfo(float).eps * np.abs(vertices).max()
+    new_points: list[tuple[float, float]] = []
+
+    for point in points:
+        distances = np.abs(vertices - point).max(axis=1)
+        idx = distances.argmin()
+
+        if distances[idx] <= limit:
+            x, y = vertices[idx]
+            new_points.append((float(x), float(y)))
+        else:
+            new_points.append(point)
+
+    return new_points
 
 
 def nastran_bar(
@@ -54,7 +88,7 @@ def nastran_bar(
     d = (0.5 * dim_1, -0.5 * dim_2)
     e = (-0.5 * dim_1, -0.5 * dim_2)
     f = (-0.5 * dim_1, 0.5 * dim_2)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -126,7 +160,7 @@ def nastran_box(
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d, e, f]
+        geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
         return geom
 
@@ -145,16 +179,16 @@ def nastran_box1(
 ) -> geometry.Geometry:
     """Constructs a BOX1 section.
 
-    Constructs a BOX1 section with the center at the origin ``(0, 0)``, with six
-    parameters defining dimensions.
+    Constructs a BOX1 section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with six parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of box
         dim_2: Depth (y) of box
         dim_3: Thickness of top wall
         dim_4: Thickness of bottom wall
-        dim_5: Thickness of left wall
-        dim_6: Thickness of right wall
+        dim_5: Thickness of right wall
+        dim_6: Thickness of left wall
         material: Material to associate with this geometry. Defaults to
             ``pre.DEFAULT_MATERIAL``.
 
@@ -204,14 +238,14 @@ def nastran_box1(
     ]
     poly_sub = Polygon(exterior_points) - Polygon(interior_points)
 
-    c = (0.5 * dim_1, 0.5 * dim_2)
-    d = (0.5 * dim_1, -0.5 * dim_2)
-    e = (-0.5 * dim_1, -0.5 * dim_2)
-    f = (-0.5 * dim_1, 0.5 * dim_2)
+    c = (dim_1, dim_2)
+    d = (dim_1, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_2)
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d, e, f]
+        geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
         return geom
 
@@ -228,8 +262,8 @@ def nastran_chan(
 ) -> geometry.Geometry:
     """Constructs a CHAN section.
 
-    Constructs a CHAN (C-Channel) section with the web's middle center at the origin
-    ``(0, 0)``, with four parameters defining dimensions.
+    Constructs a CHAN (C-Channel) section with the bottom left corner of its bounding
+    box at the origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of the CHAN-section
@@ -273,12 +307,12 @@ def nastran_chan(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_1, 0.5 * dim_2)
-    d = (0.5 * dim_1, -0.5 * dim_2)
-    e = (-0.5 * dim_1, -0.5 * dim_2)
-    f = (-0.5 * dim_1, 0.5 * dim_2)
+    c = (dim_1, dim_2)
+    d = (dim_1, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_2)
 
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -292,8 +326,8 @@ def nastran_chan1(
 ) -> geometry.Geometry:
     """Constructs a CHAN1 section.
 
-    Constructs a CHAN1 (C-Channel) section with the web's middle center at the origin
-    ``(0, 0)``, with four parameters defining dimensions.
+    Constructs a CHAN1 (C-Channel) section with the bottom left corner of its bounding
+    box at the origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of channels
@@ -338,11 +372,11 @@ def nastran_chan1(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_2 + dim_1, 0.5 * dim_4)
-    d = (0.5 * dim_2 + dim_1, -0.5 * dim_4)
-    e = (-0.5 * dim_2, -0.5 * dim_4)
-    f = (-0.5 * dim_2, 0.5 * dim_4)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_1 + dim_2, dim_4)
+    d = (dim_1 + dim_2, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_4)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -356,8 +390,8 @@ def nastran_chan2(
 ) -> geometry.Geometry:
     """Constructs a CHAN2 section.
 
-    Constructs a CHAN2 (C-Channel) section with the bottom web's middle center at the
-    origin ``(0, 0)``, with four parameters defining dimensions.
+    Constructs a CHAN2 (C-Channel) section with the bottom left corner of its bounding
+    box at the origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Thickness of channels
@@ -401,11 +435,11 @@ def nastran_chan2(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_4, dim_3 - 0.5 * dim_2)
-    d = (0.5 * dim_4, -0.5 * dim_2)
-    e = (-0.5 * dim_4, -0.5 * dim_2)
-    f = (-0.5 * dim_4, dim_3 - 0.5 * dim_2)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_4, dim_3)
+    d = (dim_4, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_3)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -419,8 +453,8 @@ def nastran_cross(
 ) -> geometry.Geometry:
     """Constructs Nastran's cruciform section.
 
-    Constructs Nastran's cruciform cross-section with the intersection's middle center
-    at the origin ``(0, 0)``, with four parameters defining dimensions.
+    Constructs Nastran's cruciform cross-section with the bottom left corner of its
+    bounding box at the origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Twice the width of horizontal member protruding from the vertical center
@@ -469,11 +503,11 @@ def nastran_cross(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.0, 0.5 * dim_3)
-    d_r = (0.5 * (dim_1 + dim_2), 0.0)
-    e = (0.0, -0.5 * dim_3)
-    f = (-0.5 * (dim_1 + dim_2), 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    c = (0.5 * (dim_1 + dim_2), dim_3)
+    d_r = (dim_1 + dim_2, 0.5 * dim_3)
+    e = (0.5 * (dim_1 + dim_2), 0.0)
+    f = (0.0, 0.5 * dim_3)
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -493,6 +527,14 @@ def nastran_fcross(
 
     Constructs a flanged cruciform cross-section with the intersection's middle
     center at the origin ``(0, 0)``, with eight parameters defining dimensions
+
+    .. note::
+
+        This section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
+        editions).
+
+        Its recovery points, at the middle of the four outer edges, are the convention
+        used here.
 
     Args:
         dim_1: Depth (y) of flanged cruciform
@@ -586,7 +628,7 @@ def nastran_fcross(
     d = (0.5 * dim_2, 0.0)
     e = (0.0, -0.5 * dim_1)
     f = (-0.5 * dim_2, 0.0)
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -606,8 +648,8 @@ def nastran_dbox(
 ) -> geometry.Geometry:
     """Constructs a DBOX section.
 
-    Constructs a DBOX section with the center at the origin ``(0, 0)``, with ten
-    parameters defining dimensions.
+    Constructs a DBOX section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with ten parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of the DBOX-section
@@ -688,14 +730,14 @@ def nastran_dbox(
         - Polygon(interior_points_2)
     )
 
-    c = (0.5 * dim_1, 0.5 * dim_2)
-    d = (0.5 * dim_1, -0.5 * dim_2)
-    e = (-0.5 * dim_1, -0.5 * dim_2)
-    f = (-0.5 * dim_1, 0.5 * dim_2)
+    c = (0.0, 0.0)
+    d = (dim_1, 0.0)
+    e = (dim_1, dim_2)
+    f = (0.0, dim_2)
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d, e, f]
+        geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
         return geom
 
@@ -714,8 +756,16 @@ def nastran_gbox(
 ) -> geometry.Geometry:
     """Constructs a GBOX section.
 
-    Constructs a GBOX section with the center at the origin ``(0, 0)``, with six
-    parameters defining dimensions.
+    Constructs a GBOX section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with six parameters defining dimensions.
+
+    .. note::
+
+        The geometry is that of the GBOX section in the ASTROS documentation. This
+        section is not in the MSC Nastran Quick Reference Guide (2024.1 and 2025.1
+        editions).
+
+        Its recovery points, at the four outer corners, are the convention used here.
 
     Args:
         dim_1: Width (x) of the GBOX-section
@@ -783,14 +833,14 @@ def nastran_gbox(
     ]
     poly_sub = Polygon(exterior_points) - Polygon(interior_points)
 
-    c = (0.5 * dim_1, 0.5 * dim_2)
-    d_r = (0.5 * dim_1, -0.5 * dim_2)
-    e = (-0.5 * dim_1, -0.5 * dim_2)
-    f = (-0.5 * dim_1, 0.5 * dim_2)
+    c = (dim_1, dim_2)
+    d_r = (dim_1, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_2)
 
     if isinstance(poly_sub, Polygon):
         geom = geometry.Geometry(geom=poly_sub, material=material)
-        geom.recovery_points = [c, d_r, e, f]
+        geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
         return geom
 
@@ -807,8 +857,8 @@ def nastran_h(
 ) -> geometry.Geometry:
     """Constructs a H section.
 
-    Constructs a H section with the middle web's middle center at the origin ``(0, 0)``,
-    with four parameters defining dimensions.
+    Constructs an H section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Spacing between vertical flanges (length of web)
@@ -861,11 +911,11 @@ def nastran_h(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * (dim_1 + dim_2), 0.5 * dim_3)
-    d = (0.5 * (dim_1 + dim_2), -0.5 * dim_3)
-    e = (-0.5 * (dim_1 + dim_2), -0.5 * dim_3)
-    f = (-0.5 * (dim_1 + dim_2), 0.5 * dim_3)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_1 + dim_2, dim_3)
+    d = (dim_1 + dim_2, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_3)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -879,8 +929,8 @@ def nastran_hat(
 ) -> geometry.Geometry:
     """Constructs a HAT section.
 
-    Constructs a HAT section with the top most section's middle center at the origin
-    ``(0, 0)``, with four parameters defining dimensions.
+    Constructs a HAT section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Depth (y) of HAT-section
@@ -928,11 +978,11 @@ def nastran_hat(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_3, 0.5 * dim_2)
-    d = (0.5 * dim_3 + dim_4, -dim_1 + dim_2)
-    e = (-0.5 * dim_3 - dim_4, -dim_1 + dim_2)
-    f = (-0.5 * dim_3, 0.5 * dim_2)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_4 + dim_3, dim_1)
+    d = (2.0 * dim_4 + dim_3, 0.0)
+    e = (0.0, 0.0)
+    f = (dim_4, dim_1)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1006,7 +1056,7 @@ def nastran_hat1(
     e = (-0.5 * dim_3, dim_2)
     f = (0.5 * dim_3, dim_2)
 
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1019,8 +1069,8 @@ def nastran_hexa(
 ) -> geometry.Geometry:
     """Constructs a HEXA section.
 
-    Constructs a HEXA (hexagon) section with the center at the origin ``(0, 0)``, with
-    three parameters defining dimensions.
+    Constructs a HEXA (hexagon) section with the bottom left corner of its bounding box
+    at the origin ``(0, 0)``, with three parameters defining dimensions.
 
     Args:
         dim_1: Spacing between bottom right point and right most point
@@ -1061,11 +1111,11 @@ def nastran_hexa(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = 0.0, 0.5 * dim_3
-    d = 0.0, -0.5 * dim_3
-    e = 0.5 * dim_2, 0.0
-    f = -0.5 * dim_2, 0.0
-    geom.recovery_points = [c, d, e, f]
+    c = (0.5 * dim_2, dim_3)
+    d = (0.5 * dim_2, 0.0)
+    e = (dim_2, 0.5 * dim_3)
+    f = (0.0, 0.5 * dim_3)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1081,16 +1131,16 @@ def nastran_i(
 ) -> geometry.Geometry:
     """Constructs Nastran's I section.
 
-    Constructs Nastran's I section with the bottom flange's middle center at the origin
-    ``(0, 0)``, with six parameters defining dimensions.
+    Constructs Nastran's I section with the bottom left corner of its bottom flange at
+    the origin ``(0, 0)``, with six parameters defining dimensions.
 
     Args:
         dim_1: Depth(y) of the I Section
         dim_2: Width (x) of bottom flange
         dim_3: Width (x) of top flange
         dim_4: Thickness of web
-        dim_5: Thickness of bottom web
-        dim_6: Thickness of top web
+        dim_5: Thickness of bottom flange
+        dim_6: Thickness of top flange
         material: Material to associate with this geometry. Defaults to
             ``pre.DEFAULT_MATERIAL``.
 
@@ -1142,11 +1192,11 @@ def nastran_i(
     ]
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_3, 0.5 * dim_1)
-    d = (0.5 * dim_3, -0.5 * dim_1)
-    e = (-0.5 * dim_3, -0.5 * dim_1)
-    f = (-0.5 * dim_3, 0.5 * dim_1)
-    geom.recovery_points = [c, d, e, f]
+    c = (0.5 * (dim_2 + dim_3), dim_1)
+    d = (dim_2, 0.0)
+    e = (0.0, 0.0)
+    f = (0.5 * (dim_2 - dim_3), dim_1)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1160,8 +1210,8 @@ def nastran_i1(
 ) -> geometry.Geometry:
     """Constructs an I1 section.
 
-    Constructs an I1 section with the web's middle center at the origin ``(0, 0)``, with
-    four parameters defining dimensions.
+    Constructs an I1 section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Twice distance from web end to flange end
@@ -1210,11 +1260,11 @@ def nastran_i1(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * (dim_1 + dim_2), 0.5 * dim_4)
-    d = (0.5 * (dim_1 + dim_2), -0.5 * dim_4)
-    e = (-0.5 * (dim_1 + dim_2), -0.5 * dim_4)
-    f = (-0.5 * (dim_1 + dim_2), 0.5 * dim_4)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_1 + dim_2, dim_4)
+    d = (dim_1 + dim_2, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_4)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1228,8 +1278,8 @@ def nastran_l(
 ) -> geometry.Geometry:
     """Constructs an L section.
 
-    Constructs an L section with the intersection's center at the origin ``(0, 0)``,with
-    four parameters defining dimensions.
+    Constructs an L section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of the L-section
@@ -1271,11 +1321,11 @@ def nastran_l(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_4, dim_2 - 0.5 * dim_3)
-    d = (dim_1 - 0.5 * dim_4, -0.5 * dim_3)
-    e = (-0.5 * dim_4, -0.5 * dim_3)
-    f = (-0.5 * dim_4, dim_2 - 0.5 * dim_3)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_4, dim_2)
+    d = (dim_1, 0.0)
+    e = (0.0, 0.0)
+    f = (0.0, dim_2)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1332,7 +1382,7 @@ def nastran_rod(
     d_r = (dim_1, 0.0)
     e = (0.0, -dim_1)
     f = (-dim_1, 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1346,8 +1396,8 @@ def nastran_tee(
 ) -> geometry.Geometry:
     """Constructs a T section.
 
-    Constructs a T section with the top flange's middle center at the origin ``(0, 0)``,
-    with four parameters defining dimensions.
+    Constructs a T section with the bottom left corner of its bounding box at the origin
+    ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of top flange
@@ -1406,11 +1456,11 @@ def nastran_tee(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.0, 0.5 * dim_3)
-    d_r = (0.5 * dim_1, 0.5 * dim_3)
-    e = (0.0, 0.5 * dim_3 - dim_2)
-    f = (-0.5 * dim_1, 0.5 * dim_3)
-    geom.recovery_points = [c, d_r, e, f]
+    c = (0.5 * dim_1, dim_2)
+    d_r = (dim_1, dim_2)
+    e = (0.5 * dim_1, 0.0)
+    f = (0.0, dim_2)
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1424,8 +1474,8 @@ def nastran_tee1(
 ) -> geometry.Geometry:
     """Constructs a T1 section.
 
-    Constructs a T1 section with the right flange's middle center at the origin
-    ``(0, 0)``, with four parameters defining dimensions.
+    Constructs a T1 section with the bottom left corner of its right flange at the
+    origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Depth (y) of T1-section
@@ -1470,11 +1520,11 @@ def nastran_tee1(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_3, 0)
-    d = (0.5 * dim_3, -0.5 * dim_1)
-    e = (-0.5 * dim_3 - dim_2, 0)
-    f = (0.5 * dim_3, 0.5 * dim_1)
-    geom.recovery_points = [c, d, e, f]
+    c = (dim_3, 0.5 * dim_1)
+    d = (dim_3, 0.0)
+    e = (-dim_2, 0.5 * dim_1)
+    f = (dim_3, dim_1)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1488,8 +1538,8 @@ def nastran_tee2(
 ) -> geometry.Geometry:
     """Constructs a T2 section.
 
-    Constructs a T2 section with the bottom flange's middle center at the origin
-    ``(0, 0)``, with four parameters defining dimensions.
+    Constructs a T2 section with the bottom left corner of its bounding box at the
+    origin ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of T2-section
@@ -1534,11 +1584,11 @@ def nastran_tee2(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_4, dim_2 - 0.5 * dim_3)
-    d = (0.5 * dim_1, -0.5 * dim_3)
-    e = (-0.5 * dim_1, -0.5 * dim_3)
-    f = (-0.5 * dim_4, dim_2 - 0.5 * dim_3)
-    geom.recovery_points = [c, d, e, f]
+    c = (0.5 * (dim_1 + dim_4), dim_2)
+    d = (dim_1, 0.0)
+    e = (0.0, 0.0)
+    f = (0.5 * (dim_1 - dim_4), dim_2)
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
 
@@ -1609,7 +1659,7 @@ def nastran_tube(
     d_r = (dim_1, 0.0)
     e = (0.0, -dim_1)
     f = (-dim_1, 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1681,7 +1731,7 @@ def nastran_tube2(
     d_r = (dim_1, 0.0)
     e = (0.0, -dim_1)
     f = (-dim_1, 0.0)
-    geom.recovery_points = [c, d_r, e, f]
+    geom.recovery_points = _place_on_vertices([c, d_r, e, f], geom)
 
     return geom
 
@@ -1695,8 +1745,8 @@ def nastran_zed(
 ) -> geometry.Geometry:
     """Constructs a Z section.
 
-    Constructs a Z section with the web's middle center at the origin ``(0, 0)``, with
-    four parameters defining dimensions.
+    Constructs a Z section with the bottom left corner of its bounding box at the origin
+    ``(0, 0)``, with four parameters defining dimensions.
 
     Args:
         dim_1: Width (x) of horizontal members
@@ -1741,11 +1791,11 @@ def nastran_zed(
 
     geom = geometry.Geometry(geom=Polygon(points), material=material)
 
-    c = (0.5 * dim_2, 0.5 * dim_4)
-    d = (0.5 * dim_2 + dim_1, -0.5 * dim_4)
-    e = (-0.5 * dim_2, -0.5 * dim_4)
-    f = (-0.5 * dim_2 - dim_1, 0.5 * dim_4)
+    c = (dim_1 + dim_2, dim_4)
+    d = (2.0 * dim_1 + dim_2, 0.0)
+    e = (dim_1, 0.0)
+    f = (0.0, dim_4)
 
-    geom.recovery_points = [c, d, e, f]
+    geom.recovery_points = _place_on_vertices([c, d, e, f], geom)
 
     return geom
