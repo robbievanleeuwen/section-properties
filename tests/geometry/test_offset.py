@@ -343,6 +343,69 @@ def test_compound_offset_validation():
             solid.offset_perimeter(amount=amount, where="interior")
 
 
+def test_compound_offset_nested_region_in_hole():
+    """Tests that shrinking a hole containing another region raises ValueError."""
+    box = sections.rectangular_section(d=20, b=20) - sections.rectangular_section(
+        d=10, b=10
+    ).shift_section(5, 5)
+    bar = sections.rectangular_section(d=4, b=4).shift_section(8, 8)
+
+    for geom in (box + bar, bar + box):
+        with pytest.raises(ValueError, match="containing another region"):
+            geom.offset_perimeter(amount=2, where="all")
+
+        with pytest.raises(ValueError, match="containing another region"):
+            geom.offset_perimeter(amount=-1, where="interior")
+
+
+def test_compound_offset_single_remaining_region():
+    """Tests positive offsets when erosion leaves only one region in a compound."""
+    mat_main = Material("main", 200e3, 0.3, 1.0, 1.0, color="steelblue")
+    mat_plate = Material("plate", 70e3, 0.3, 1.0, 1.0, color="orange")
+
+    # Solid compound eroded down to a single region
+    base = sections.rectangular_section(d=20, b=20, material=mat_main)
+    plate = sections.rectangular_section(d=2, b=20, material=mat_plate).shift_section(
+        0, 20
+    )
+    eroded_solid = (base + plate).offset_perimeter(amount=-3, where="exterior")
+    assert len(eroded_solid.geoms) == 1
+
+    for where in ("exterior", "all"):
+        res = eroded_solid.offset_perimeter(amount=1, where=where)
+        expected = eroded_solid.geoms[0].offset_perimeter(amount=1, where=where)
+        assert len(res.geoms) == 1
+        assert res.geoms[0].material == mat_main
+        check.almost_equal(res.calculate_area(), expected.calculate_area(), rel=r_tol)
+
+        res.create_mesh(mesh_sizes=[0])
+        sec = Section(geometry=res)
+        sec.calculate_geometric_properties()
+        check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
+
+    # Hollow compound eroded down to a single region
+    box = sections.rectangular_section(
+        d=20, b=20, material=mat_main
+    ) - sections.rectangular_section(d=10, b=10).shift_section(5, 5)
+    cap = sections.rectangular_section(d=4, b=20, material=mat_plate).shift_section(
+        0, 20
+    )
+    eroded_box = (box + cap).offset_perimeter(amount=-4, where="exterior")
+    assert len(eroded_box.geoms) == 1
+
+    for where in ("exterior", "all"):
+        res = eroded_box.offset_perimeter(amount=1, where=where)
+        expected = eroded_box.geoms[0].offset_perimeter(amount=1, where=where)
+        assert len(res.geoms) == 1
+        assert res.geoms[0].material == mat_main
+        check.almost_equal(res.calculate_area(), expected.calculate_area(), rel=r_tol)
+
+        res.create_mesh(mesh_sizes=[0])
+        sec = Section(geometry=res)
+        sec.calculate_geometric_properties()
+        check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
+
+
 def draw_radius(r: float, n: int) -> Geometry:
     """Draws a radius.
 

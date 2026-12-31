@@ -2382,17 +2382,21 @@ class CompoundGeometry(Geometry):
         """Dilates/erodes the perimeter of a CompoundGeometry object by an amount.
 
         Args:
-            amount: Distance to offset the section by. A negative value "erodes" the
-                section. A positive value "dilates" the section. Defaults to ``0.0``.
+            amount: Distance to offset the section by. For ``where="exterior"`` and
+                ``where="all"``, a positive value dilates the section (adds material)
+                and a negative value erodes it (removes material). For
+                ``where="interior"``, the sign follows the hole boundary: a positive
+                value expands holes (removes material) and a negative value shrinks
+                holes (adds material). Defaults to ``0.0``.
             where: One of either ``"exterior"``, ``"interior"``, or ``"all"`` to specify
-                which edges of the geometry to offset. If geometry has no interiors,
-                then this parameter has no effect. Defaults to ``"exterior"``.
+                which edges of the geometry to offset. Defaults to ``"exterior"``.
             resolution: Number of segments used to approximate a quarter circle around
                 a point. Defaults to ``12``.
 
         Raises:
             ValueError: ``where`` is invalid, ``where="interior"`` is requested with no
-                holes, or shrinking a hole bounded by multiple regions is requested.
+                holes, or shrinking a hole bounded by multiple regions or containing
+                another region is requested.
             RuntimeError: If geometry generation fails
 
         Returns:
@@ -2430,17 +2434,27 @@ class CompoundGeometry(Geometry):
         if amount < 0 or (amount > 0 and where == "interior"):
             unionized_poly = unary_union([geom.geom for geom in self.geoms])
 
-            if not isinstance(unionized_poly, Polygon):
-                msg = "Geometry generation failed."
-                raise RuntimeError(msg)
-
             if amount < 0 and where == "interior":
+                if isinstance(unionized_poly, Polygon):
+                    interiors = list(unionized_poly.interiors)
+                elif isinstance(unionized_poly, MultiPolygon):
+                    interiors = [
+                        ring for poly in unionized_poly.geoms for ring in poly.interiors
+                    ]
+                else:
+                    msg = "Geometry generation failed."
+                    raise RuntimeError(msg)
+
                 return _shrink_compound_holes(
                     geoms=self.geoms,
-                    interiors=list(unionized_poly.interiors),
+                    interiors=interiors,
                     amount=amount,
                     resolution=resolution,
                 )
+
+            if not isinstance(unionized_poly, Polygon):
+                msg = "Geometry generation failed."
+                raise RuntimeError(msg)
 
             offset_geom = Geometry(geom=unionized_poly).offset_perimeter(
                 amount=amount,
@@ -2920,8 +2934,8 @@ def _shrink_compound_holes(
             point
 
     Raises:
-        ValueError: If there are no interior holes or a hole is bounded by multiple
-            regions
+        ValueError: If there are no interior holes, a hole is bounded by multiple
+            regions, or a hole contains another region
         RuntimeError: If geometry generation fails
 
     Returns:
@@ -2945,13 +2959,22 @@ def _shrink_compound_holes(
             msg = "Cannot shrink an interior hole bounded by multiple regions."
             raise ValueError(msg)
 
+        owner = owners[0]
+
+        if any(
+            idx != owner and hole_poly.contains(geom.geom.representative_point())
+            for idx, geom in enumerate(geoms)
+        ):
+            msg = "Cannot shrink an interior hole containing another region."
+            raise ValueError(msg)
+
         buffered_hole = buffer_polygon(hole_poly, amount, resolution)
         added = hole_poly - buffered_hole
 
         if not added.is_empty and isinstance(
             added, GeometryCollection | LineString | Point | Polygon | MultiPolygon
         ):
-            hole_additions.setdefault(owners[0], []).append(
+            hole_additions.setdefault(owner, []).append(
                 filter_non_polygons(added)  # pyright: ignore [reportUnknownArgumentType]
             )
 
@@ -3103,14 +3126,11 @@ def build_geometry_network(
     network: dict[int, set[int]] = {}
 
     for idx_i, poly1 in enumerate(lop):
+        connectivity = network.setdefault(idx_i, set())
+
         for idx_j, poly2 in enumerate(lop):
-            if idx_i != idx_j:
-                connectivity = network.get(idx_i, set())
-
-                if poly1.intersection(poly2):
-                    connectivity.add(idx_j)
-
-                network[idx_i] = connectivity
+            if idx_i != idx_j and poly1.intersection(poly2):
+                connectivity.add(idx_j)
 
     return network
 
