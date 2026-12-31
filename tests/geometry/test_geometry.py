@@ -490,6 +490,120 @@ def test_geometry_from_dxf():
     assert sp_geom.Geometry.from_dxf(section_holes_dxf).geom.wkt == poly
 
 
+def _write_dxf(path: Path, regions: list[list[tuple[float, float]]]) -> Path:
+    """Write a DXF file with one closed polyline per region.
+
+    :param path: where to write the file
+    :param regions: the vertices of each region, in order
+
+    :return: the path written
+    """
+    lines = [
+        "0",
+        "SECTION",
+        "2",
+        "HEADER",
+        "9",
+        "$ACADVER",
+        "1",
+        "AC1015",
+        "0",
+        "ENDSEC",
+        "0",
+        "SECTION",
+        "2",
+        "ENTITIES",
+    ]
+    for vertices in regions:
+        lines += [
+            "0",
+            "LWPOLYLINE",
+            "100",
+            "AcDbEntity",
+            "8",
+            "0",
+            "100",
+            "AcDbPolyline",
+            "90",
+            str(len(vertices)),
+            "70",
+            "1",
+        ]
+        for x, y in vertices:
+            lines += ["10", repr(float(x)), "20", repr(float(y))]
+    lines += ["0", "ENDSEC", "0", "EOF", ""]
+    path.write_text("\n".join(lines))
+    return path
+
+
+_SQUARE = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+_HOLE = [(2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 4.0)]
+_SECOND_SQUARE = [(20.0, 0.0), (30.0, 0.0), (30.0, 10.0), (20.0, 10.0)]
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+def test_geometry_from_dxf_multiple_regions(tmp_path, load_dxf):
+    """Both entry points load a multi-region DXF as one CompoundGeometry."""
+    dxf = _write_dxf(tmp_path / "two_regions.dxf", [_SQUARE, _HOLE, _SECOND_SQUARE])
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.CompoundGeometry)
+    assert len(geometry.geoms) == 2
+    assert [geom.calculate_area() for geom in geometry.geoms] == [96.0, 100.0]
+    # the hole stays where it was drawn, in the region that contains it
+    assert geometry.geoms[0].holes == [(3.0, 3.0)]
+    assert geometry.geoms[1].holes == []
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+def test_geometry_from_dxf_single_region_returns_geometry(tmp_path, load_dxf):
+    """A single-region DXF still returns a Geometry, so a material applies."""
+    dxf = _write_dxf(tmp_path / "one_region.dxf", [_SQUARE, _HOLE])
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.Geometry)
+    assert not isinstance(geometry, sp_geom.CompoundGeometry)
+    assert geometry.calculate_area() == 96.0
+
+    # a material set on the result has to reach the analysis
+    geometry.material = Material(
+        name="test",
+        elastic_modulus=2,
+        poissons_ratio=0.3,
+        yield_strength=1,
+        density=1e-6,
+        color="grey",
+    )
+    geometry.create_mesh([1.0])
+    section = Section(geometry)
+    section.calculate_geometric_properties()
+    assert section.get_ea() == pytest.approx(96.0 * 2)
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+def test_geometry_from_dxf_touching_regions(tmp_path, load_dxf):
+    """Two regions that share an edge stay two regions."""
+    right = [(10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 10.0)]
+    dxf = _write_dxf(tmp_path / "touching.dxf", [_SQUARE, right])
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.CompoundGeometry)
+    assert len(geometry.geoms) == 2
+    assert sum(geom.calculate_area() for geom in geometry.geoms) == pytest.approx(200.0)
+
+
 @pytest.mark.skipif(sys.version_info >= (3, 14), reason="Rhino not support for 3.14")
 def test_geometry_from_3dm_file_simple():
     """Tests loading geometry from a simple .3dm file."""
