@@ -588,6 +588,60 @@ def test_geometry_from_dxf_single_region_returns_geometry(tmp_path, load_dxf):
     assert section.get_ea() == pytest.approx(96.0 * 2)
 
 
+_IBEAM = [
+    (0.0, 0.0),
+    (200.0, 0.0),
+    (200.0, 20.0),
+    (105.0, 20.0),
+    (105.0, 280.0),
+    (200.0, 280.0),
+    (200.0, 300.0),
+    (0.0, 300.0),
+    (0.0, 280.0),
+    (95.0, 280.0),
+    (95.0, 20.0),
+    (0.0, 20.0),
+]
+
+
+def _end_block(x_min: float) -> list[tuple[float, float]]:
+    """A 40 x 20 block sitting on the end of the bottom flange."""
+    return [
+        (x_min, 0.0),
+        (x_min + 40.0, 0.0),
+        (x_min + 40.0, 20.0),
+        (x_min, 20.0),
+    ]
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+@pytest.mark.parametrize(
+    "x_min",
+    [199.0, 200.0, 201.0],
+    ids=["overlapping", "touching", "separate"],
+)
+def test_geometry_from_dxf_retaining_wall_sections(tmp_path, load_dxf, x_min):
+    """A beam with a block at each flange end loads as three regions.
+
+    The blocks either overlap the beam by 1 mm, touch it, or sit 1 mm away.
+    """
+    top_block = [(x, y + 280.0) for x, y in _end_block(x_min)]
+    dxf = _write_dxf(
+        tmp_path / "retaining_wall.dxf",
+        [_IBEAM, _end_block(x_min), top_block],
+    )
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.CompoundGeometry)
+    assert len(geometry.geoms) == 3
+    assert [geom.calculate_area() for geom in geometry.geoms] == [10600.0, 800.0, 800.0]
+    assert all(geom.holes == [] for geom in geometry.geoms)
+
+
 @pytest.mark.parametrize(
     "load_dxf",
     [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
