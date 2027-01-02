@@ -26,10 +26,11 @@ without building the elements. ``elements``, ``material_groups`` and
 
     Do not change the inputs of a ``Section`` object after it has been created. Editing
     an element in place, for example its ``coords`` or its ``material``, changes the
-    analyses that read the elements but not the ones that read the mesh arrays. The
-    section properties and the stress results then no longer describe the same
-    cross-section. Create a new ``Section`` object after changing the geometry, the
-    mesh, a material or an element.
+    methods that read the elements, such as ``get_stress_at_points``, but not the
+    analyses that read the mesh arrays. The results then no longer describe the same
+    cross-section. The ``StressPost`` objects returned by earlier stress analyses share
+    the elements with the ``Section`` object, so they see the edit as well. Create a new
+    ``Section`` object after changing the geometry, the mesh, a material or an element.
 
 Checking Mesh Quality
 ---------------------
