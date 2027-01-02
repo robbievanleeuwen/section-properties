@@ -87,6 +87,15 @@ Contributing
 Contributions are very welcome. To learn more, see the
 :ref:`Contributor Guide<label-contributing>`.
 
+Sponsorship
+-----------
+
+If ``sectionproperties`` is useful in your work, research or studies, you can
+`sponsor Robbie van Leeuwen on GitHub <https://github.com/sponsors/robbievanleeuwen>`_
+to help cover the ongoing costs of maintaining ``sectionproperties`` and
+``concreteproperties``. Sponsorship is entirely optional and does not change
+access to the software or community support.
+
 License
 -------
 
