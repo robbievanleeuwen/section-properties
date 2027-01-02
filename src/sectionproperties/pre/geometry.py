@@ -2877,19 +2877,54 @@ def compound_dilation(
     """
     polys = [geom.geom for geom in geoms]
     geom_network = build_geometry_network(polys)
+    solid = cast("Polygon | MultiPolygon", unary_union(polys))
+    parts = [solid] if isinstance(solid, Polygon) else list(solid.geoms)
+    shared: dict[int, MultiLineString] = {}
+    has_separate_interfaces = False
     acc: list[Geometry] = []
 
+    # An interface found later can affect how an earlier region is clipped.
     for poly_idx, connectivity in geom_network.items():
-        poly_orig = polys[poly_idx]
-        poly_orig_exterior = poly_orig.exterior
+        poly_orig_exterior = polys[poly_idx].exterior
         connected_polys = [polys[idx].exterior for idx in connectivity]
         mucky_shared_paths = shared_paths(poly_orig_exterior, connected_polys)
-        shared_path_geometries = MultiLineString(
-            extract_shared_paths(mucky_shared_paths)  # pyright: ignore [reportArgumentType]
-        )
-        source = line_merge(poly_orig_exterior - shared_path_geometries)
+        paths, separated = extract_shared_paths(mucky_shared_paths)  # pyright: ignore [reportArgumentType]
+        has_separate_interfaces |= separated
+        shared[poly_idx] = MultiLineString(paths)
+
+    for poly_idx, interfaces in shared.items():
+        poly_orig = polys[poly_idx]
+        source = line_merge(poly_orig.exterior - interfaces)
+        point = poly_orig.representative_point()
+        part = next(p for p in parts if p.covers(point))
+
+        # Unshared lines can also bound openings formed by several regions.
+        # Keep whole lines to avoid splitting nearly collinear edges at joints.
+        shell = None
+        if poly_orig.disjoint(part.exterior):
+            source = LineString()
+        elif part.interiors and (
+            has_separate_interfaces or isinstance(source, MultiLineString)
+        ):
+            shell = Polygon(part.exterior)
+            lines = [source] if isinstance(source, LineString) else source.geoms
+            source = MultiLineString(
+                [
+                    line
+                    for line in lines
+                    if isinstance(line, LineString)
+                    and (line & part.exterior).length > 0
+                ]
+            )
+
         buff = source.buffer(offset, cap_style="flat")
+        if shell is not None:
+            # Remove the inward buffer even if it extends beyond the wall.
+            buff = buff - shell
         union = poly_orig | buff
+        if shell is not None and isinstance(union, MultiPolygon):
+            # Discard detached strips beyond the opposite wall.
+            union = next(p for p in union.geoms if p.covers(point))
 
         if isinstance(union, Polygon):
             new = Geometry(union, material=geoms[poly_idx].material)
@@ -2898,6 +2933,26 @@ def compound_dilation(
             raise RuntimeError(msg)
 
         acc.append(new)
+
+    if has_separate_interfaces:
+        # Flat caps can overlap or leave gaps at shared corners. A bevelled
+        # buffer gives a lower bound on coverage regardless of arc resolution.
+        expanded = unary_union([g.geom for g in acc])
+        # Allow for vertex rounding (12 decimal places) and floating-point
+        # spacing at large coordinates along the original and offset edges.
+        precision = max(1e-12, *(math.ulp(x) for x in expanded.bounds))
+        tolerance = precision * (solid.length + expanded.length)
+        # Rounding the direction of a flat cap amplifies errors at large offsets.
+        tolerance += 1e-7 * offset**2
+        if sum(g.geom.area for g in acc) - expanded.area > tolerance:
+            msg = "Compound dilation would overlap regions."
+            raise RuntimeError(msg)
+        for part in parts:
+            shell = Polygon(part.exterior)
+            strip = shell.buffer(offset, join_style="bevel") - shell
+            if (strip - expanded).area > tolerance:
+                msg = "Compound dilation would leave a gap at an exterior corner."
+                raise RuntimeError(msg)
 
     return CompoundGeometry(acc)
 
@@ -2980,19 +3035,17 @@ def build_geometry_network(
 
 def extract_shared_paths(
     arr_of_geom_coll: list[GeometryCollection],
-) -> list[LineString]:
+) -> tuple[list[LineString], bool]:
     """Extracts a list of LineStrings exported by the shapely ``shared_paths`` method.
 
     Args:
         arr_of_geom_coll: An array of geometry collections
 
-    Raises:
-        RuntimeError: If linestrings cannot be extracted
-
     Returns:
-        List of LineStrings
+        Shared lines and whether any interface has separate segments
     """
     acc: list[LineString] = []
+    separated = False
 
     for geom_coll in arr_of_geom_coll:
         for mls in geom_coll.geoms:
@@ -3003,8 +3056,8 @@ def extract_shared_paths(
 
             if isinstance(ls, LineString):
                 acc.append(ls)
-            else:
-                msg = "Extract shared paths failed."
-                raise RuntimeError(msg)
+            elif isinstance(ls, MultiLineString):
+                separated = True
+                acc.extend(ls.geoms)
 
-    return acc
+    return acc, separated

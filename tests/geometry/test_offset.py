@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import pytest_check as check
-from shapely import Polygon
+from shapely import MultiLineString, MultiPolygon, Polygon, affinity, box
+from shapely.ops import unary_union
 
 import sectionproperties.pre.library.primitive_sections as sections
 import sectionproperties.pre.library.steel_sections as steel_sections
 from sectionproperties.analysis.section import Section
-from sectionproperties.pre.geometry import Geometry, check_geometry_overlaps
+from sectionproperties.pre import Material
+from sectionproperties.pre.geometry import (
+    CompoundGeometry,
+    Geometry,
+    check_geometry_overlaps,
+)
 
 r_tol = 1e-3
 
@@ -251,3 +258,199 @@ def draw_radius(r: float, n: int) -> Geometry:
     points.append([r, r])
 
     return Geometry(Polygon(points))
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_compound_split_frame_offset(reverse: bool):
+    """Check both interfaces and the meshed area of a split hollow section."""
+    opening = box(5, 5, 15, 15)
+    frame = box(0, 0, 20, 20) - opening
+    left_poly = frame & box(0, 0, 10, 20)
+    right_poly = frame & box(10, 0, 20, 20)
+    assert isinstance(left_poly, Polygon)
+    assert isinstance(right_poly, Polygon)
+    left = Geometry(left_poly)
+    right = Geometry(right_poly, material=Material("right", 2, 0, 1, 1, "r"))
+    geom = right + left if reverse else left + right
+    result = geom.offset_perimeter(amount=1, where="exterior")
+
+    halves = [g.geom for g in result.geoms]
+    assert [g.material for g in result.geoms] == [g.material for g in geom.geoms]
+    assert not check_geometry_overlaps(halves)
+    assert (halves[0] & halves[1]).equals(
+        MultiLineString([[(10, -1), (10, 5)], [(10, 15), (10, 21)]])
+    )
+    outline = unary_union(halves)
+    assert isinstance(outline, Polygon)
+    assert len(outline.interiors) == 1
+    assert Polygon(outline.interiors[0]).equals(opening)
+
+    area = 300 + 80 + np.pi
+    check.almost_equal(result.calculate_area(), area, rel=r_tol)
+    for half, original in zip(halves, geom.geoms, strict=True):
+        assert half.covers(original.geom)
+        check.almost_equal(half.area, area / 2, rel=r_tol)
+
+    result.create_mesh(mesh_sizes=[0])
+    section = Section(geometry=result)
+    section.calculate_geometric_properties()
+    check.almost_equal(section.get_area(), area, rel=r_tol)
+
+
+def test_compound_offset_multiple_openings():
+    """An offset wider than the walls must leave both openings intact."""
+    outer = box(0, 0, 20, 20)
+    lower = Geometry(box(5, 3, 15, 7))
+    upper = Geometry(box(5, 13, 15, 17))
+    openings = lower.geom | upper.geom
+    left = Geometry(box(0, 0, 10, 20)) - lower - upper
+    material = Material("right", 2, 0, 1, 1, "r")
+    right = Geometry(box(10, 0, 20, 20), material) - lower - upper
+    result = (left + right).offset_perimeter(amount=6, where="exterior")
+    polys = [g.geom for g in result.geoms]
+    assert not check_geometry_overlaps(polys)
+    assert (outer - unary_union(polys)).equals(openings)
+    assert [g.material for g in result.geoms] == [left.material, material]
+    check.almost_equal(result.calculate_area(), 320 + 80 * 6 + np.pi * 36, rel=r_tol)
+
+
+def test_compound_offset_four_sides():
+    """Each region contributes one edge of the opening."""
+    material = Material("bottom", 2, 0, 1, 1, "r")
+    geom = (
+        Geometry(box(0, 0, 20, 5), material)
+        + Geometry(box(0, 15, 20, 20))
+        + Geometry(box(0, 5, 5, 15))
+        + Geometry(box(15, 5, 20, 15))
+    )
+    result = geom.offset_perimeter(amount=1, where="exterior")
+    polys = [g.geom for g in result.geoms]
+    assert not check_geometry_overlaps(polys)
+    assert (box(0, 0, 20, 20) - unary_union(polys)).equals(box(5, 5, 15, 15))
+    assert [g.material for g in result.geoms] == [g.material for g in geom.geoms]
+    check.almost_equal(result.calculate_area(), 300 + 80 + np.pi, rel=r_tol)
+
+
+@pytest.mark.parametrize(
+    ("outer", "cut", "message"),
+    [
+        (box(0, 0, 20, 20) - box(10, 18, 20, 20), box(0, 0, 10, 20), "overlap"),
+        (box(0, 0, 20, 20), Polygon([(0, 0), (20, 0), (20, 20)]), "gap"),
+    ],
+)
+@pytest.mark.parametrize(("scale", "amount"), [(1, 1), (25, 0.001)])
+def test_compound_offset_shared_corner(
+    outer: Polygon, cut: Polygon, message: str, scale: float, amount: float
+):
+    """Reject overlaps or gaps when interfaces end at outside corners."""
+    frame = Geometry(outer) - Geometry(box(5, 5, 15, 15))
+    geom = (frame & Geometry(cut)) + (frame - Geometry(cut))
+    regions = [
+        Geometry(affinity.scale(g.geom, scale, scale, origin=(0, 0)))
+        for g in geom.geoms
+    ]
+    with pytest.raises(RuntimeError, match=message):
+        CompoundGeometry(regions).offset_perimeter(amount=amount, where="exterior")
+
+
+@pytest.mark.parametrize("angle", [17.3, 33.33])
+def test_compound_offset_rotated_plate(angle: float):
+    """Keep the entire outside strip at rotated flange-to-plate joints."""
+    beam = steel_sections.i_section(d=300, b=150, t_f=10, t_w=8, r=12, n_r=8)
+    plate = Geometry(box(-50, 300, 200, 316))
+    expected = (beam.geom | plate.geom).buffer(1).area
+
+    def transform(region: Geometry) -> Geometry:
+        if angle == 17.3:
+            return Geometry(affinity.rotate(region.geom, angle, origin=(3.1, 2.7)))
+        rotated = affinity.rotate(region.geom, angle, origin=(0, 0))
+        return Geometry(affinity.translate(rotated, 12345.678, -9876.543))
+
+    result = (transform(beam) + transform(plate)).offset_perimeter(amount=1)
+    assert unary_union([g.geom for g in result.geoms]).area == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("plate", [box(4, 20, 16, 25), box(-4, 20, 24, 25)])
+def test_compound_offset_hollow_plate(plate: Polygon):
+    """Check the outline with a narrower or wider plate above the opening."""
+    opening = box(5, 5, 15, 15)
+    outer = box(0, 0, 20, 20)
+    frame = Geometry(outer) - Geometry(opening)
+    result = (frame + Geometry(plate)).offset_perimeter(amount=1)
+    expected = (outer | plate).buffer(1).area - opening.area
+    assert unary_union([g.geom for g in result.geoms]).area == pytest.approx(expected)
+
+
+def test_compound_offset_bar_collision():
+    """Allow a bar to grow inside the opening until it overlaps the frame."""
+    opening = Geometry(box(5, 5, 15, 15))
+    left = Geometry(box(0, 0, 10, 20)) - opening
+    right = Geometry(box(10, 0, 20, 20)) - opening
+    bar = Geometry(box(8, 8, 12, 12))
+    frame = Geometry(box(0, 0, 20, 20)) - opening
+    expected = (frame + bar).offset_perimeter(amount=1)
+    split = left + right + bar
+    result = split.offset_perimeter(amount=1)
+    polys = [g.geom for g in result.geoms]
+    assert result.calculate_area() == pytest.approx(expected.calculate_area())
+    assert (unary_union(polys[:2]) & opening.geom).area == 0
+    assert not check_geometry_overlaps(polys)
+
+    with pytest.raises(RuntimeError, match="overlap"):
+        split.offset_perimeter(amount=4)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_compound_offset_whole_opening(reverse: bool):
+    """The first region contains a whole opening and has one exposed line."""
+    outer = box(0, 0, 40, 20)
+    openings = box(3, 3, 18, 17) | box(21, 3, 37, 17)
+    regions: list[Geometry] = []
+    for start, end in [(0, 19), (19, 24), (24, 40)]:
+        part = box(start, 0, end, 20) - openings
+        assert isinstance(part, Polygon)
+        regions.append(Geometry(part))
+    if reverse:
+        regions.reverse()
+    result = CompoundGeometry(regions).offset_perimeter(amount=5)
+    polys = [g.geom for g in result.geoms]
+    assert not check_geometry_overlaps(polys)
+    assert (outer - unary_union(polys)).equals(openings)
+    check.almost_equal(result.calculate_area(), 366 + 120 * 5 + np.pi * 25, rel=r_tol)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_compound_offset_vertex_contact(reverse: bool):
+    """A region touching the outside only at a vertex must not grow."""
+    outer = box(0, 0, 20, 30)
+    openings = box(5, 5, 15, 13) | box(5, 17, 15, 25)
+    inner = Polygon([(0, 9), (3, 5), (5, 5), (5, 13), (3, 13)])
+    left = (box(0, 0, 10, 30) - openings) - inner
+    right = box(10, 0, 20, 30) - openings
+    assert isinstance(left, MultiPolygon)
+    assert isinstance(right, Polygon)
+    regions = [Geometry(p) for p in (*left.geoms, right, inner)]
+    if reverse:
+        regions.reverse()
+    result = CompoundGeometry(regions).offset_perimeter(amount=1)
+    polys = [g.geom for g in result.geoms]
+    assert polys[0 if reverse else -1].equals(inner)
+    assert not check_geometry_overlaps(polys)
+    assert (outer - unary_union(polys)).equals(openings)
+    check.almost_equal(result.calculate_area(), 440 + 100 + np.pi, rel=r_tol)
+
+
+@pytest.mark.parametrize(("scale", "shift"), [(1, 0), (10, 1e7)])
+def test_compound_offset_rotated_frame(scale: float, shift: float):
+    """Rounding at flat caps should allow large offsets of a split frame."""
+    frame = box(0, 0, 20, 20) - box(5, 5, 15, 15)
+    regions: list[Geometry] = []
+    for x in (0, 10):
+        half = frame & box(x, 0, x + 10, 20)
+        assert isinstance(half, Polygon)
+        scaled = affinity.scale(half, scale, scale, origin=(0, 0))
+        rotated = affinity.rotate(scaled, 17.3, origin=(0, 0))
+        regions.append(Geometry(affinity.translate(rotated, shift, -shift)))
+    result = CompoundGeometry(regions).offset_perimeter(amount=50 * scale)
+    expected = (box(0, 0, 20, 20).buffer(50).area - 100) * scale**2
+    assert result.calculate_area() == pytest.approx(expected)
