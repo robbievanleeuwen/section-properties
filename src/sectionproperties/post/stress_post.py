@@ -32,12 +32,15 @@ class StressPost:
     as an object to allow post-processing of the results. The StressPost object creates
     a copy of the :class:`~sectionproperties.analysis.section.MaterialGroup` s
     within the cross-section to allow the calculation of stresses for each material.
+    Each copy holds its own stress results, so a later stress analysis does not change
+    them, and shares the finite element objects with the cross-section.
     Methods for post-processing the calculated stresses are provided.
 
     Attributes:
         section (Section): Cross-section object for stress calculation
         material_groups (MaterialGroup): A copy of the
-            :class:`~sectionproperties.analysis.section.Section` ``material_groups``
+            :class:`~sectionproperties.analysis.section.Section` ``material_groups``,
+            with its own stress results and the finite element objects of the section
     """
 
     def __init__(

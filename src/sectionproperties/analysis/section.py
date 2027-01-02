@@ -54,10 +54,11 @@ class Section:
 
     Changing the geometry, the mesh, a material or an element after the section has
     been created does not reach every analysis. Editing an element in place, for
-    example, changes the analyses that read the elements but not the ones that read
-    the mesh arrays, so the section properties and the stress results no longer
-    describe the same cross-section. Create a new ``Section`` after changing any of
-    the inputs.
+    example, changes the methods that read the elements, such as
+    ``get_stress_at_points``, but not the analyses that read the mesh arrays, so the
+    results no longer describe the same cross-section. The ``StressPost`` objects of
+    earlier stress analyses share the elements with the section and see the edit as
+    well. Create a new ``Section`` after changing any of the inputs.
 
     Attributes:
         geometry (Geometry | CompoundGeometry): Cross-section geometry
