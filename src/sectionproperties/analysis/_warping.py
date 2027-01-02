@@ -13,24 +13,22 @@ from scipy.sparse import coo_matrix, csc_matrix
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import splu, spsolve
 
+import sectionproperties.analysis._batch as sp_batch
 from sectionproperties.analysis.solver import sp_solve
 
 if TYPE_CHECKING:
     import numpy.typing as npt
-    from rich.progress import Progress, TaskID
 
-    from sectionproperties.analysis.fea import Tri6
+    from sectionproperties.analysis._batch import ElementBatch
 
 
 HAS_PARDISO = sp_solve is not spsolve
 
 
 def assemble_torsion_entries(
-    elements: list[Tri6],
+    batch: ElementBatch,
+    modulus: npt.NDArray[np.float64],
     num_nodes: int,
-    use_shear_modulus: bool = False,
-    progress: Progress | None = None,
-    task: TaskID | None = None,
 ) -> tuple[
     npt.NDArray[np.int_],
     npt.NDArray[np.int_],
@@ -46,53 +44,38 @@ def assemble_torsion_entries(
     function. Duplicate entries are not summed.
 
     Args:
-        elements: Finite elements of the mesh
+        batch: Shape function data for the mesh
+        modulus: Modulus that weights the stiffness, load and constraint of every
+            element, of size ``[n_el]``: the elastic modulus, or the shear modulus
+            for the torsional rigidity
         num_nodes: Number of nodes in the mesh
-        use_shear_modulus: Weight the stiffness, load and constraint by the shear
-            modulus instead of the elastic modulus. Defaults to ``False``.
-        progress: Rich progress object
-        task: Rich task object
 
     Returns:
         Row indices, column indices and values of the stiffness matrix entries, the
         torsion load vector and the constraint vector (``row``, ``col``, ``data``,
         ``f_torsion``, ``c_torsion``)
     """
-    # initialise variables
-    n_size = num_nodes  # size of matrix
-    row: list[int] = []  # list holding row indices
-    col: list[int] = []  # list holding column indices
-    data: list[float] = []  # list holding stiffness matrix entries
-    f_torsion = np.zeros(n_size)  # force vector array
-    c_torsion = np.zeros(n_size)  # constraint vector array
+    # element stiffness matrices and load vectors for the whole mesh
+    k_el, f_el, c_el = sp_batch.torsion_properties(batch, modulus)
 
-    # loop through all elements in the mesh
-    for el in elements:
-        # determine number of nodes in the current element
-        n = len(el.node_ids)
-
-        # calculate the element stiffness matrix and torsion load vector
-        k_el, f_el, c_el = el.torsion_properties(use_shear_modulus=use_shear_modulus)
-
-        # assemble the torsion load vector
-        f_torsion[el.node_ids] += f_el
-        c_torsion[el.node_ids] += c_el
-
-        for node_id in el.node_ids:
-            row.extend([node_id] * n)
-        col.extend(list(el.node_ids) * n)
-        data.extend(k_el.flatten())
-
-        if progress and task:
-            progress.update(task_id=task, advance=1)
-
-    return (
-        np.array(row, dtype=int),
-        np.array(col, dtype=int),
-        np.array(data, dtype=float),
-        f_torsion,
-        c_torsion,
+    # scatter the element vectors onto the global vectors
+    flat_ids = batch.node_ids.ravel()
+    f_torsion = np.asarray(
+        np.bincount(flat_ids, weights=f_el.ravel(), minlength=num_nodes),
+        dtype=np.float64,
     )
+    c_torsion = np.asarray(
+        np.bincount(flat_ids, weights=c_el.ravel(), minlength=num_nodes),
+        dtype=np.float64,
+    )
+
+    # the [i, j] entry of every element stiffness matrix belongs at global row
+    # node_ids[i] and global column node_ids[j]
+    node_ids = batch.node_ids.astype(np.int_)
+    row = np.repeat(node_ids, 6, axis=1).ravel()
+    col = np.tile(node_ids, (1, 6)).ravel()
+
+    return row, col, k_el.ravel(), f_torsion, c_torsion
 
 
 def lagrangian_matrix(
