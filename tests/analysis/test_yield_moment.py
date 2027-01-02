@@ -277,3 +277,33 @@ def check_yield_index(stress: StressPost, key: str) -> float:
         yield_index = max(yield_index, sig_max / fy)
 
     return yield_index
+
+
+@pytest.mark.parametrize("composite", [False, True])
+def test_zero_yield_strength(composite: bool):
+    """A material without yield strength gives yield moments of zero.
+
+    Such a material yields under any stress, so the capacity is zero as soon as it is
+    stressed.  Its nodes on a neutral axis are stress free and give ``0 / 0``, which
+    must not turn the yield moments into NaN.
+    """
+    no_strength = Material(
+        name="No strength",
+        elastic_modulus=1,
+        poissons_ratio=0.3,
+        yield_strength=0,
+        density=1,
+        color="w",
+    )
+    geom = rectangular_section(d=1, b=1, material=no_strength)
+
+    if composite:
+        geom += rectangular_section(d=1, b=1, material=STEEL).shift_section(y_offset=1)
+
+    geom = geom.align_center(align_to=(0, 0))
+    geom.create_mesh(mesh_sizes=0, coarse=True)
+    sec = Section(geometry=geom)
+    sec.calculate_geometric_properties()
+
+    assert sec.get_my() == (0.0, 0.0)
+    assert sec.get_my_p() == (0.0, 0.0)

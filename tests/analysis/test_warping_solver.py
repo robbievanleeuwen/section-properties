@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 from scipy.sparse import coo_matrix
 
+import sectionproperties.analysis._batch as sp_batch
 import sectionproperties.analysis._warping as warping
 import sectionproperties.analysis.solver as solver
 from sectionproperties.analysis.section import Section
@@ -96,10 +97,21 @@ Entries = tuple[
 
 def torsion_entries(section: Section, use_shear_modulus: bool = False) -> Entries:
     """Stiffness matrix entries, torsion load vector and constraint vector."""
+    batch = sp_batch.build_batch(
+        coords=section.mesh_nodes[section.mesh_elements].transpose(0, 2, 1),
+        node_ids=section.mesh_elements,
+    )
+    modulus = np.array(
+        [
+            el.material.shear_modulus
+            if use_shear_modulus
+            else el.material.elastic_modulus
+            for el in section.elements
+        ]
+    )
+
     return warping.assemble_torsion_entries(
-        elements=section.elements,
-        num_nodes=section.num_nodes,
-        use_shear_modulus=use_shear_modulus,
+        batch=batch, modulus=modulus, num_nodes=section.num_nodes
     )
 
 
@@ -341,10 +353,20 @@ def test_warping_analysis_solves_every_equation(
     section.calculate_geometric_properties()
     section.calculate_warping_properties()
 
-    assert len(solved) == n_solves
+    # the warping function and both shear functions are solved together
+    assert len(solved) == n_solves - 2
+
+    columns = [
+        (warping_solver, f_column, u_column)
+        for warping_solver, f, u in solved
+        for f_column, u_column in zip(
+            f.reshape(len(f), -1).T, u.reshape(len(u), -1).T, strict=True
+        )
+    ]
+    assert len(columns) == n_solves
     assert len({id(warping_solver) for warping_solver, _, _ in solved}) == n_solves - 2
 
-    for warping_solver, f, u in solved:
+    for warping_solver, f, u in columns:
         residual = warping_solver.k @ u - f
         scale = (abs(warping_solver.k) @ np.abs(u)).max()
 
@@ -382,7 +404,9 @@ def test_frame_analysis_matches_warping_analysis() -> None:
     frame = i_beam()
     frame.calculate_frame_properties()
 
-    assert frame.get_j() == pytest.approx(section.get_j(), rel=1e-12)
+    # the warping analysis solves three right hand sides together, which only
+    # changes the order of summation
+    assert frame.get_j() == pytest.approx(section.get_j(), rel=1e-9)
 
 
 def test_disjoint_mesh_fixes_one_dof_per_region() -> None:
@@ -412,3 +436,41 @@ def test_disjoint_mesh_fixes_one_dof_per_region() -> None:
 
     assert any("disjoint" in str(warning.message) for warning in caught)
     assert np.isfinite(section.get_j())
+
+
+def test_section_far_from_origin() -> None:
+    """A section far from the origin keeps the properties it has at the origin.
+
+    The coordinates are a thousand times the section size here.  A Jacobian
+    determinant formed from products of the coordinates themselves loses so many
+    digits that the shear loads no longer balance and the warping analysis stops.
+    """
+    offset = 1e5
+    geom = rectangular_section(d=100, b=50)
+    geom.create_mesh(mesh_sizes=20)
+    near = Section(geometry=geom)
+
+    # the same mesh, translated, so that only the position differs
+    far_geom = geom.shift_section(x_offset=offset, y_offset=offset)
+    far_geom.mesh = {**geom.mesh, "vertices": geom.mesh["vertices"] + offset}
+    far = Section(geometry=far_geom)
+
+    for section in (near, far):
+        section.calculate_geometric_properties()
+        section.calculate_warping_properties()
+
+    assert far.get_c() == pytest.approx(
+        tuple(c + offset for c in near.get_c()), rel=1e-12
+    )
+    assert far.get_area() == pytest.approx(near.get_area(), rel=1e-9)
+    assert far.get_ic()[:2] == pytest.approx(near.get_ic()[:2], rel=1e-6)
+    assert far.get_j() == pytest.approx(near.get_j(), rel=1e-6)
+    assert far.get_gamma() == pytest.approx(near.get_gamma(), rel=1e-6)
+    assert far.get_as() == pytest.approx(near.get_as(), rel=1e-6)
+
+    # the shear centre stays where it is relative to the centroid
+    size = 100.0
+    shear_centre = np.subtract(far.get_sc(), far.get_c())
+    assert shear_centre == pytest.approx(
+        np.subtract(near.get_sc(), near.get_c()), abs=1e-6 * size
+    )
