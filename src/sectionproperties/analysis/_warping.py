@@ -135,8 +135,7 @@ class WarpingSolver:
 
     The null space of ``k`` contains a constant for every connected region of the
     mesh, so one degree of freedom is fixed per region. A mesh with more than one region
-    is not valid for a warping analysis, but the analysis still runs, as it does with
-    the Lagrangian multiplier.
+    is not valid for a warping analysis and is rejected before the solver is created.
     """
 
     def __init__(

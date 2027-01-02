@@ -6,7 +6,6 @@ replaces, with and without PARDISO, and must reject a load that is not in equili
 
 from __future__ import annotations
 
-import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -410,11 +409,7 @@ def test_frame_analysis_matches_warping_analysis() -> None:
 
 
 def test_disjoint_mesh_fixes_one_dof_per_region() -> None:
-    """A mesh of two separate regions still solves, with one dof fixed in each.
-
-    The shear loads of such a mesh balance over the mesh but not over each region, so
-    the analysis only runs if equilibrium is checked over the whole mesh.
-    """
+    """The torsion system of two separate regions solves, with one dof fixed in each."""
     left = rectangular_section(d=100, b=20)
     right = rectangular_section(d=100, b=20).shift_section(x_offset=50)
     geom = left + right
@@ -427,15 +422,6 @@ def test_disjoint_mesh_fixes_one_dof_per_region() -> None:
 
     assert len(warping_solver.pinned) == 2
     assert np.all(np.isfinite(omega))
-
-    section.calculate_geometric_properties()
-
-    with warnings.catch_warnings(record=True) as caught:
-        warnings.simplefilter("always")
-        section.calculate_warping_properties()
-
-    assert any("disjoint" in str(warning.message) for warning in caught)
-    assert np.isfinite(section.get_j())
 
 
 def test_section_far_from_origin() -> None:

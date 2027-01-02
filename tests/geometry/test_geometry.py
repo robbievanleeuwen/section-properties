@@ -771,19 +771,31 @@ def test_check_geometry_disjoint():
     assert not sp_geom.check_geometry_disjoint(lop=[rect.geom, rect2.geom])
 
 
-def test_warping_disjoint_warning():
-    """Tests that the warning occurs when analysing (warping) a disjoint geometry."""
-    rect = primitive_sections.rectangular_section(d=50, b=50)
-    circ = primitive_sections.circular_section(d=50, n=32).shift_section(
-        x_offset=125,
-        y_offset=25,
-    )
-    geom = (rect + circ).create_mesh(mesh_sizes=[0])
+@pytest.mark.parametrize("offset", [(20, 0), (10, 10)], ids=["apart", "point"])
+def test_warping_disjoint_error(offset: tuple[float, float]) -> None:
+    """Tests that an error occurs when analysing (warping) a disjoint geometry."""
+    square = primitive_sections.rectangular_section(d=10, b=10)
+    geom = (square + square.shift_section(*offset)).create_mesh(mesh_sizes=[1])
 
     sec = Section(geometry=geom)
     sec.calculate_geometric_properties()
-    with pytest.warns(UserWarning, match="disjoint regions"):
-        sec.calculate_warping_properties()
+
+    msg = "disconnected regions.*gaps.*separately.*calculate_geometric_properties"
+    for solver_type in ("direct", "cgs"):
+        with pytest.raises(ValueError, match=msg):
+            sec.calculate_warping_properties(solver_type=solver_type)
+        with pytest.raises(ValueError, match=msg):
+            sec.calculate_frame_properties(solver_type=solver_type)
+
+    # check the geometric results are kept and there are no warping results
+    assert sec.get_area() == pytest.approx(200)
+    assert sec.get_c() == pytest.approx((5 + offset[0] / 2, 5 + offset[1] / 2))
+
+    with pytest.raises(RuntimeError, match="Conduct a warping analysis"):
+        sec.get_j()
+
+    with pytest.raises(RuntimeError, match="Conduct a warping analysis"):
+        sec.get_as()
 
 
 def test_align_center():
