@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 import pytest_check as check
 from shapely import Polygon
+from shapely.ops import unary_union
 
 import sectionproperties.pre.library.primitive_sections as sections
 import sectionproperties.pre.library.steel_sections as steel_sections
 from sectionproperties.analysis.section import Section
-from sectionproperties.pre.geometry import Geometry, check_geometry_overlaps
+from sectionproperties.pre.geometry import (
+    CompoundGeometry,
+    Geometry,
+    check_geometry_overlaps,
+)
+from sectionproperties.pre.pre import Material
 
 r_tol = 1e-3
 
@@ -225,6 +232,186 @@ def test_compound_stiffened_isection():
     new_geom = geom.offset_perimeter(-11)
     new_geom.create_mesh(mesh_sizes=[0])
     Section(geometry=new_geom)
+
+
+def test_compound_offset_where_and_resolution():
+    """Tests CompoundGeometry.offset_perimeter for all where values and resolution."""
+    mat_box = Material("box", 200e3, 0.3, 1.0, 1.0, color="steelblue")
+    mat_plate = Material("plate", 70e3, 0.3, 1.0, 1.0, color="orange")
+
+    box = sections.rectangular_section(
+        d=20, b=20, material=mat_box
+    ) - sections.rectangular_section(d=10, b=10).shift_section(5, 5)
+    plate = sections.rectangular_section(d=5, b=20, material=mat_plate).shift_section(
+        0, 20
+    )
+    geom = box + plate
+    single = Geometry(geom=unary_union([g.geom for g in geom.geoms]))
+
+    # Exact matches against equivalent single Geometry across all combinations
+    for amount in (1, -1):
+        for where in ("exterior", "interior", "all"):
+            res = geom.offset_perimeter(amount=amount, where=where)
+            expected = single.offset_perimeter(amount=amount, where=where)
+            assert not check_geometry_overlaps([g.geom for g in res.geoms])
+            check.almost_equal(
+                res.calculate_area(), expected.calculate_area(), rel=r_tol
+            )
+            assert [g.material for g in res.geoms] == [mat_box, mat_plate]
+
+            res.create_mesh(mesh_sizes=[0])
+            sec = Section(geometry=res)
+            sec.calculate_geometric_properties()
+            check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
+
+    # Analytical check for hole growth (interior, +1): 500 - (100 + 40 + pi)
+    res_int_pos = geom.offset_perimeter(amount=1, where="interior")
+    check.almost_equal(res_int_pos.calculate_area(), 500 - (140 + np.pi), rel=r_tol)
+
+    # Analytical check for hole shrinking (interior, -1): 500 - 8*8 = 436
+    res_int_neg = geom.offset_perimeter(amount=-1, where="interior")
+    check.almost_equal(res_int_neg.calculate_area(), 436.0, rel=r_tol)
+
+    # Complete hole closure (interior, -5 on a 10x10 hole)
+    res_closed = geom.offset_perimeter(amount=-5, where="interior")
+    assert not check_geometry_overlaps([g.geom for g in res_closed.geoms])
+    assert len(res_closed.holes) == 0
+    check.almost_equal(res_closed.calculate_area(), 500.0, rel=r_tol)
+
+    # Resolution is forwarded for positive exterior and all offsets
+    for resolution in (2, 12, 24):
+        for where in ("exterior", "all"):
+            res = geom.offset_perimeter(amount=1, where=where, resolution=resolution)
+            expected = single.offset_perimeter(
+                amount=1, where=where, resolution=resolution
+            )
+            check.almost_equal(
+                res.calculate_area(), expected.calculate_area(), rel=1e-6
+            )
+
+
+def test_compound_offset_multiple_holes_single_owner():
+    """Tests shrinking multiple holes owned by the same region."""
+    plate_with_two_holes = (
+        sections.rectangular_section(d=20, b=40)
+        - sections.rectangular_section(d=10, b=10).shift_section(5, 5)
+        - sections.rectangular_section(d=10, b=10).shift_section(25, 5)
+    )
+    cap = sections.rectangular_section(d=5, b=40).shift_section(0, 20)
+    geom = plate_with_two_holes + cap
+
+    res = geom.offset_perimeter(amount=-1, where="interior")
+    assert not check_geometry_overlaps([g.geom for g in res.geoms])
+    check.almost_equal(res.calculate_area(), 1000 - 2 * 64, rel=r_tol)
+
+
+def test_compound_offset_multi_region_hole():
+    """Tests hole offset behaviour when a hole is bounded by multiple regions."""
+    mat_a = Material("a", 200e3, 0.3, 1.0, 1.0, color="steelblue")
+    mat_b = Material("b", 70e3, 0.3, 1.0, 1.0, color="orange")
+
+    bottom = sections.rectangular_section(d=5, b=20, material=mat_a)
+    top = sections.rectangular_section(d=5, b=20, material=mat_b).shift_section(0, 15)
+    left = sections.rectangular_section(d=10, b=5, material=mat_a).shift_section(0, 5)
+    right = sections.rectangular_section(d=10, b=5, material=mat_b).shift_section(15, 5)
+    geom = bottom + top + left + right
+    single = Geometry(geom=unary_union([g.geom for g in geom.geoms]))
+
+    # Expanding a shared hole (material removal) is unambiguous and works
+    res = geom.offset_perimeter(amount=1, where="interior")
+    expected = single.offset_perimeter(amount=1, where="interior")
+    assert not check_geometry_overlaps([g.geom for g in res.geoms])
+    check.almost_equal(res.calculate_area(), expected.calculate_area(), rel=r_tol)
+    assert [g.material for g in res.geoms] == [mat_a, mat_b, mat_a, mat_b]
+
+    # Shrinking a shared hole is ambiguous and raises ValueError
+    with pytest.raises(ValueError, match="multiple regions"):
+        geom.offset_perimeter(amount=-1, where="interior")
+
+    with pytest.raises(ValueError, match="multiple regions"):
+        geom.offset_perimeter(amount=1, where="all")
+
+
+def test_compound_offset_validation():
+    """Tests validation errors for CompoundGeometry.offset_perimeter."""
+    rect1 = sections.rectangular_section(d=20, b=20)
+    rect2 = sections.rectangular_section(d=20, b=20).shift_section(20, 0)
+    solid = rect1 + rect2
+
+    for amount in (-1, 0, 1):
+        with pytest.raises(ValueError, match="'where' must be"):
+            solid.offset_perimeter(amount=amount, where="invalid")
+
+    for amount in (-1, 1):
+        with pytest.raises(ValueError, match="no holes"):
+            solid.offset_perimeter(amount=amount, where="interior")
+
+
+def test_compound_offset_nested_region_in_hole():
+    """Tests that shrinking a hole containing another region raises ValueError."""
+    box = sections.rectangular_section(d=20, b=20) - sections.rectangular_section(
+        d=10, b=10
+    ).shift_section(5, 5)
+    bar = sections.rectangular_section(d=4, b=4).shift_section(8, 8)
+
+    for geom in (box + bar, bar + box):
+        with pytest.raises(ValueError, match="containing another region"):
+            geom.offset_perimeter(amount=2, where="all")
+
+        with pytest.raises(ValueError, match="containing another region"):
+            geom.offset_perimeter(amount=-1, where="interior")
+
+
+def test_compound_offset_single_remaining_region():
+    """Tests positive offsets when erosion leaves only one region in a compound."""
+    mat_main = Material("main", 200e3, 0.3, 1.0, 1.0, color="steelblue")
+    mat_plate = Material("plate", 70e3, 0.3, 1.0, 1.0, color="orange")
+
+    # Solid compound eroded down to a single region
+    base = sections.rectangular_section(d=20, b=20, material=mat_main)
+    plate = sections.rectangular_section(d=2, b=20, material=mat_plate).shift_section(
+        0, 20
+    )
+    eroded_solid = (base + plate).offset_perimeter(amount=-3, where="exterior")
+    assert len(eroded_solid.geoms) == 1
+
+    for where in ("exterior", "all"):
+        res = eroded_solid.offset_perimeter(amount=1, where=where)
+        expected = eroded_solid.geoms[0].offset_perimeter(amount=1, where=where)
+        assert len(res.geoms) == 1
+        assert res.geoms[0].material == mat_main
+        check.almost_equal(res.calculate_area(), expected.calculate_area(), rel=r_tol)
+
+        res.create_mesh(mesh_sizes=[0])
+        sec = Section(geometry=res)
+        sec.calculate_geometric_properties()
+        check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
+
+    # Hollow compound eroded down to a single region
+    box = sections.rectangular_section(
+        d=20, b=20, material=mat_main
+    ) - sections.rectangular_section(d=10, b=10).shift_section(5, 5)
+    cap = sections.rectangular_section(d=4, b=20, material=mat_plate).shift_section(
+        0, 20
+    )
+    eroded_box = (box + cap).offset_perimeter(amount=-4, where="exterior")
+    assert len(eroded_box.geoms) == 1
+
+    for amount in (1, 2):
+        for where in ("exterior", "all"):
+            res = eroded_box.offset_perimeter(amount=amount, where=where)
+            expected = eroded_box.geoms[0].offset_perimeter(amount=amount, where=where)
+            assert isinstance(res, CompoundGeometry)
+            assert len(res.geoms) == 1
+            assert res.geoms[0].material == mat_main
+            check.almost_equal(
+                res.calculate_area(), expected.calculate_area(), rel=r_tol
+            )
+
+            res.create_mesh(mesh_sizes=[0])
+            sec = Section(geometry=res)
+            sec.calculate_geometric_properties()
+            check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
 
 
 def draw_radius(r: float, n: int) -> Geometry:

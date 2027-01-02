@@ -2382,13 +2382,22 @@ class CompoundGeometry(Geometry):
         """Dilates/erodes the perimeter of a CompoundGeometry object by an amount.
 
         Args:
-            amount: Distance to offset the section by. A negative value "erodes" the
-                section. A positive value "dilates" the section. Defaults to ``0.0``.
+            amount: Distance to offset the section by. For ``where="exterior"`` and
+                ``where="all"``, a positive value dilates the section (adds material)
+                and a negative value erodes it (removes material). For
+                ``where="interior"``, the sign follows the hole boundary: a positive
+                value expands holes (removes material) and a negative value shrinks
+                holes (adds material). Defaults to ``0.0``.
             where: One of either ``"exterior"``, ``"interior"``, or ``"all"`` to specify
-                which edges of the geometry to offset. If geometry has no interiors,
-                then this parameter has no effect. Defaults to ``"exterior"``.
+                which edges of the geometry to offset. Defaults to ``"exterior"``.
             resolution: Number of segments used to approximate a quarter circle around
                 a point. Defaults to ``12``.
+
+        Raises:
+            ValueError: ``where`` is invalid, ``where="interior"`` is requested with no
+                holes, or shrinking a hole bounded by multiple regions or containing
+                another region is requested.
+            RuntimeError: If geometry generation fails
 
         Returns:
             CompoundGeometry object translated to new alignment
@@ -2415,46 +2424,108 @@ class CompoundGeometry(Geometry):
             materials, ensure that the materials propagate as desired by performing a
             ``.plot_mesh()`` prior to performing any analysis.
         """
-        if amount < 0:  # Eroding condition
+        if where not in ("exterior", "interior", "all"):
+            msg = "'where' must be 'exterior', 'interior' or 'all'."
+            raise ValueError(msg)
+
+        if amount == 0:
+            return self
+
+        if amount < 0 or (amount > 0 and where == "interior"):
             unionized_poly = unary_union([geom.geom for geom in self.geoms])
 
-            if isinstance(unionized_poly, Polygon):
-                offset_geom = Geometry(geom=unionized_poly).offset_perimeter(
+            if amount < 0 and where == "interior":
+                if isinstance(unionized_poly, Polygon):
+                    interiors = list(unionized_poly.interiors)
+                elif isinstance(unionized_poly, MultiPolygon):
+                    interiors = [
+                        ring for poly in unionized_poly.geoms for ring in poly.interiors
+                    ]
+                else:
+                    msg = "Geometry generation failed."
+                    raise RuntimeError(msg)
+
+                return _shrink_compound_holes(
+                    geoms=self.geoms,
+                    interiors=interiors,
                     amount=amount,
-                    where=where,
                     resolution=resolution,
                 )
-            else:
+
+            if not isinstance(unionized_poly, Polygon):
                 msg = "Geometry generation failed."
                 raise RuntimeError(msg)
+
+            offset_geom = Geometry(geom=unionized_poly).offset_perimeter(
+                amount=amount,
+                where=where,
+                resolution=resolution,
+            )
 
             # Using the offset_geom as a "mask"
             geoms_acc: list[Geometry] = []
 
             for geom in self.geoms:
                 # Use symmetric intersection to find the region of the original
-                # that intersects with the eroded unionized shape
+                # that intersects with the offset unionized shape
                 intersection_geom = geom & offset_geom
 
-                if not intersection_geom.geom.is_empty:
+                if isinstance(intersection_geom, CompoundGeometry):
+                    geoms_acc.extend(intersection_geom.geoms)
+                elif not intersection_geom.geom.is_empty:
                     geoms_acc.append(intersection_geom)
 
             return CompoundGeometry(geoms=geoms_acc)
-        elif amount > 0:  # Ballooning condition
-            # The algorithm used in the compound_dilation function cannot
-            # currently handle re-entrant corners between different
-            # geometries (a re-entrant corner in a single geometry is fine).
-            # Re-entrant corners will require the creation of a new
-            # "interface line" in the overlapping region created during
-            # the dilation. I have a thought on how to do this but I just
-            # have not gotten to it yet (note for later: it's like rotating
-            # the overlap region between shear wall corners except cutting
-            # across it from the shared vertex to the opposite vertex)
-            # connorferster 2024-07-18
 
-            return compound_dilation(self.geoms, offset=amount)
-        else:
-            return self
+        # Positive offset with where="exterior" or where="all"
+        if len(self.geoms) == 1:
+            offset_geom = self.geoms[0].offset_perimeter(
+                amount=amount,
+                where=where,
+                resolution=resolution,
+            )
+
+            if isinstance(offset_geom, CompoundGeometry):
+                return offset_geom
+
+            return CompoundGeometry(geoms=[offset_geom])
+
+        # The algorithm used in the compound_dilation function cannot
+        # currently handle re-entrant corners between different
+        # geometries (a re-entrant corner in a single geometry is fine).
+        # Re-entrant corners will require the creation of a new
+        # "interface line" in the overlapping region created during
+        # the dilation. I have a thought on how to do this but I just
+        # have not gotten to it yet (note for later: it's like rotating
+        # the overlap region between shear wall corners except cutting
+        # across it from the shared vertex to the opposite vertex)
+        # connorferster 2024-07-18
+        geoms_to_dilate = self.geoms
+
+        if where == "all":
+            unionized_poly = unary_union([geom.geom for geom in self.geoms])
+            interiors: list[LinearRing] = []
+
+            if isinstance(unionized_poly, Polygon):
+                interiors = list(unionized_poly.interiors)
+            elif isinstance(unionized_poly, MultiPolygon):
+                interiors = [
+                    ring for poly in unionized_poly.geoms for ring in poly.interiors
+                ]
+
+            if interiors:
+                geoms_to_dilate = _shrink_compound_holes(
+                    geoms=self.geoms,
+                    interiors=interiors,
+                    amount=-amount,
+                    resolution=resolution,
+                ).geoms
+
+        return compound_dilation(
+            geoms_to_dilate,
+            offset=amount,
+            resolution=resolution,
+        )
 
     def compile_geometry(self) -> None:
         """Creates geometry data from shapely data.
@@ -2859,15 +2930,116 @@ def check_geometry_overlaps(
     return not math.isclose(union_area, sum_polygons)
 
 
+def _shrink_compound_holes(
+    geoms: list[Geometry],
+    interiors: list[LinearRing],
+    amount: float,
+    resolution: int,
+) -> CompoundGeometry:
+    """Shrinks interior holes owned by single regions of a compound geometry.
+
+    Args:
+        geoms: List of component Geometry objects
+        interiors: Interior rings from the unioned compound geometry
+        amount: Negative distance to buffer each hole by
+        resolution: Number of segments used to approximate a quarter circle around a
+            point
+
+    Raises:
+        ValueError: If there are no interior holes, a hole is bounded by multiple
+            regions, or a hole contains another region
+        RuntimeError: If geometry generation fails
+
+    Returns:
+        CompoundGeometry with interior holes shrunk
+    """
+    if not interiors:
+        msg = "Cannot buffer interior of Geometry object if it has no holes."
+        raise ValueError(msg)
+
+    hole_additions: dict[int, list[Polygon | MultiPolygon]] = {}
+
+    for interior in interiors:
+        hole_poly = Polygon(interior)
+        owners = [
+            idx
+            for idx, geom in enumerate(geoms)
+            if any(Polygon(ring).equals(hole_poly) for ring in geom.geom.interiors)
+        ]
+
+        if len(owners) != 1:
+            msg = "Cannot shrink an interior hole bounded by multiple regions."
+            raise ValueError(msg)
+
+        owner = owners[0]
+
+        if any(
+            idx != owner and hole_poly.contains(geom.geom.representative_point())
+            for idx, geom in enumerate(geoms)
+        ):
+            msg = "Cannot shrink an interior hole containing another region."
+            raise ValueError(msg)
+
+        buffered_hole = buffer_polygon(hole_poly, amount, resolution)
+        added = hole_poly - buffered_hole
+
+        if not added.is_empty and isinstance(
+            added, GeometryCollection | LineString | Point | Polygon | MultiPolygon
+        ):
+            hole_additions.setdefault(owner, []).append(
+                filter_non_polygons(added)  # pyright: ignore [reportUnknownArgumentType]
+            )
+
+    new_geoms: list[Geometry] = []
+
+    for idx, geom in enumerate(geoms):
+        additions = hole_additions.get(idx)
+
+        if not additions:
+            new_geoms.append(geom)
+            continue
+
+        new_poly = unary_union([geom.geom, *additions])
+
+        if not isinstance(new_poly, Polygon):
+            msg = "Geometry generation failed."
+            raise RuntimeError(msg)
+
+        if geom.assigned_control_point and new_poly.contains(
+            geom.assigned_control_point
+        ):
+            new_geoms.append(
+                Geometry(
+                    geom=new_poly,
+                    material=geom.material,
+                    control_points=geom.control_points[0],
+                    tol=geom.tol,
+                )
+            )
+        else:
+            new_geoms.append(
+                Geometry(
+                    geom=new_poly,
+                    material=geom.material,
+                    tol=geom.tol,
+                )
+            )
+
+    return CompoundGeometry(geoms=new_geoms)
+
+
 def compound_dilation(
     geoms: list[Geometry],
     offset: float,
+    resolution: int = 12,
 ) -> CompoundGeometry:
     """Returns a CompoundGeometry representing the input Geometries, dilated.
 
     Args:
         geoms: List of Geometry objects
         offset: A positive ``float`` or ``int``
+        resolution: Number of segments used to approximate a quarter circle around a
+            point. Defaults to ``12``.
 
     Raises:
         RuntimeError: If geometry generation fails
@@ -2888,7 +3060,7 @@ def compound_dilation(
             extract_shared_paths(mucky_shared_paths)  # pyright: ignore [reportArgumentType]
         )
         source = line_merge(poly_orig_exterior - shared_path_geometries)
-        buff = source.buffer(offset, cap_style="flat")
+        buff = source.buffer(offset, quad_segs=resolution, cap_style="flat")
         union = poly_orig | buff
 
         if isinstance(union, Polygon):
@@ -2966,14 +3138,11 @@ def build_geometry_network(
     network: dict[int, set[int]] = {}
 
     for idx_i, poly1 in enumerate(lop):
+        connectivity = network.setdefault(idx_i, set())
+
         for idx_j, poly2 in enumerate(lop):
-            if idx_i != idx_j:
-                connectivity = network.get(idx_i, set())
-
-                if poly1.intersection(poly2):
-                    connectivity.add(idx_j)
-
-                network[idx_i] = connectivity
+            if idx_i != idx_j and poly1.intersection(poly2):
+                connectivity.add(idx_j)
 
     return network
 
