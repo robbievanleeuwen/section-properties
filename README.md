@@ -15,6 +15,7 @@
 [![Tests](https://github.com/robbievanleeuwen/section-properties/actions/workflows/ci.yml/badge.svg?branch=master)][tests]
 [![Codecov](https://codecov.io/gh/robbievanleeuwen/section-properties/branch/master/graph/badge.svg)][codecov]
 [![DOI](https://joss.theoj.org/papers/10.21105/joss.06105/status.svg)][joss]
+[![Sponsor on GitHub](https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?logo=github)][sponsor]
 
 [pypi_]: https://pypi.org/project/sectionproperties/
 [status]: https://pypi.org/project/sectionproperties/
@@ -88,6 +89,13 @@ See the complete list of `sectionproperties` features
 
 Contributions are very welcome. To learn more, see the [Contributor Guide].
 
+## Sponsorship
+
+If `sectionproperties` is useful in your work, research or studies, you can
+[sponsor Robbie van Leeuwen on GitHub][sponsor] to help cover the ongoing costs
+of maintaining `sectionproperties` and `concreteproperties`. Sponsorship is
+entirely optional and does not change access to the software or community support.
+
 ## License
 
 Distributed under the terms of the [MIT license][license], `sectionproperties` is free
@@ -110,5 +118,6 @@ user's responsibility to confirm and accept the output. Refer to the
 
 [pypi]: https://pypi.org/
 [pip]: https://pip.pypa.io/
+[sponsor]: https://github.com/sponsors/robbievanleeuwen
 [license]: https://github.com/robbievanleeuwen/section-properties/blob/master/LICENSE
 [contributor guide]: https://github.com/robbievanleeuwen/section-properties/blob/master/CONTRIBUTING.md

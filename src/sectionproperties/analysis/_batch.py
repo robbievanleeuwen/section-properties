@@ -202,8 +202,11 @@ def build_batch(
     j21 = jac_cols[:, :, 2, 0]
     j22 = jac_cols[:, :, 2, 1]
 
-    # determinant of the Jacobian matrix, expanded along its first (unit) column
-    det = (j11 * j22 - j12 * j21) - j01 * (j22 - j12) + j02 * (j21 - j11)
+    # determinant of the Jacobian matrix.  Its first column is all ones, so the
+    # first row is subtracted from the other two before expanding.  This keeps the
+    # products small when the section is far from the origin, where multiplying the
+    # coordinates first would lose the digits that matter.
+    det = (j11 - j01) * (j22 - j02) - (j12 - j02) * (j21 - j01)
     weights = gauss_weights * (0.5 * det)
 
     if not strain_matrix:
@@ -504,6 +507,29 @@ def monosymmetry_integrals(
         float(np.sum(w * (nx_11 * nx_11 * ny_22 + ny_22 * ny_22 * ny_22))),
         float(np.sum(w * (ny_22 * ny_22 * nx_11 + nx_11 * nx_11 * nx_11))),
     )
+
+
+def largest_yield_index(
+    sig: npt.NDArray[np.float64],
+    yield_strength: npt.NDArray[np.float64],
+) -> float:
+    """Largest ratio of the stress to the yield strength.
+
+    A material with a yield strength of zero has no capacity, so any stress in it gives
+    an infinite index.  A stress-free point never governs, whatever its yield strength,
+    which keeps the ``0 / 0`` of such a point in such a material out of the maximum.
+
+    Args:
+        sig: Stresses, of any shape
+        yield_strength: Yield strengths, broadcastable to ``sig``
+
+    Returns:
+        The largest yield index, ``0.0`` if there are no stresses
+    """
+    with np.errstate(divide="ignore", invalid="ignore"):
+        index = np.where(sig == 0.0, 0.0, np.abs(sig / yield_strength))
+
+    return float(index.max(initial=0.0))
 
 
 @dataclass(frozen=True)

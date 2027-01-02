@@ -975,7 +975,7 @@ def test_example_b_5():
     hat.points[11] = (6, 0.75)
 
     geom = bot_plate + hat + top_plate_l + top_plate_r
-    geom.holes = [geom.holes[1]]  # remove erroneous holes
+    assert len(geom.holes) == 1
     geom.create_mesh(mesh_sizes=[0.1])
     sec = Section(geometry=geom)
 

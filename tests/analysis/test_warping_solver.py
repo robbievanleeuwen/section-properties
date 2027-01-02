@@ -436,3 +436,41 @@ def test_disjoint_mesh_fixes_one_dof_per_region() -> None:
 
     assert any("disjoint" in str(warning.message) for warning in caught)
     assert np.isfinite(section.get_j())
+
+
+def test_section_far_from_origin() -> None:
+    """A section far from the origin keeps the properties it has at the origin.
+
+    The coordinates are a thousand times the section size here.  A Jacobian
+    determinant formed from products of the coordinates themselves loses so many
+    digits that the shear loads no longer balance and the warping analysis stops.
+    """
+    offset = 1e5
+    geom = rectangular_section(d=100, b=50)
+    geom.create_mesh(mesh_sizes=20)
+    near = Section(geometry=geom)
+
+    # the same mesh, translated, so that only the position differs
+    far_geom = geom.shift_section(x_offset=offset, y_offset=offset)
+    far_geom.mesh = {**geom.mesh, "vertices": geom.mesh["vertices"] + offset}
+    far = Section(geometry=far_geom)
+
+    for section in (near, far):
+        section.calculate_geometric_properties()
+        section.calculate_warping_properties()
+
+    assert far.get_c() == pytest.approx(
+        tuple(c + offset for c in near.get_c()), rel=1e-12
+    )
+    assert far.get_area() == pytest.approx(near.get_area(), rel=1e-9)
+    assert far.get_ic()[:2] == pytest.approx(near.get_ic()[:2], rel=1e-6)
+    assert far.get_j() == pytest.approx(near.get_j(), rel=1e-6)
+    assert far.get_gamma() == pytest.approx(near.get_gamma(), rel=1e-6)
+    assert far.get_as() == pytest.approx(near.get_as(), rel=1e-6)
+
+    # the shear centre stays where it is relative to the centroid
+    size = 100.0
+    shear_centre = np.subtract(far.get_sc(), far.get_c())
+    assert shear_centre == pytest.approx(
+        np.subtract(near.get_sc(), near.get_c()), abs=1e-6 * size
+    )

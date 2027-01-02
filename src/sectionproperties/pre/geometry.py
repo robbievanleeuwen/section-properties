@@ -19,21 +19,20 @@ from shapely import (
     Point,
     Polygon,
     affinity,
-    box,  # pyright: ignore [reportUnknownVariableType]
+    get_coordinates,
     line_merge,  # pyright: ignore [reportUnknownVariableType]
     shared_paths,  # pyright: ignore [reportUnknownVariableType]
 )
-from shapely.ops import split, unary_union
+from shapely.ops import polygonize, split, unary_union
 
 import sectionproperties.post.post as post
 import sectionproperties.pre.bisect_section as bisect
 import sectionproperties.pre.pre as pre
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     import matplotlib.axes
-
-
-SCALE_CONSTANT = 1e-9
 
 
 class Geometry:
@@ -139,12 +138,15 @@ class Geometry:
         Returns:
             New Geometry object with ``control_point`` assigned as the control point
         """
-        return Geometry(
+        new_geom = Geometry(
             geom=self.geom,
             material=self.material,
             control_points=control_point,
             tol=self.tol,
         )
+        new_geom.recovery_points = copy.copy(self.recovery_points)
+
+        return new_geom
 
     @staticmethod
     def from_points(
@@ -666,6 +668,22 @@ class Geometry:
 
         return self.shift_section(x_offset=shift_x, y_offset=shift_y)
 
+    def _transform_origin(
+        self,
+        point: tuple[float, float] | str,
+    ) -> tuple[float, float] | str:
+        """Resolve a named origin on the whole section before moving its parts."""
+        if point == "center":
+            xmin, xmax, ymin, ymax = self.calculate_extents()
+            return (xmin + xmax) / 2, (ymin + ymax) / 2
+        if point == "centroid" and not self.geom.is_empty:
+            return self.calculate_centroid()
+        match point:
+            case [x, y]:
+                return x, y
+            case _:
+                return point
+
     def shift_section(
         self,
         x_offset: float = 0.0,
@@ -702,12 +720,19 @@ class Geometry:
             )
             new_ctrl_point = new_ctrl_point_geom.x, new_ctrl_point_geom.y
 
-        return Geometry(
+        new_geom = Geometry(
             geom=affinity.translate(self.geom, x_offset, y_offset),
             material=self.material,
             control_points=new_ctrl_point,
             tol=self.tol,
         )
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
+            lambda point: affinity.translate(point, x_offset, y_offset),
+        )
+
+        return new_geom
 
     def rotate_section(
         self,
@@ -724,9 +749,9 @@ class Geometry:
         Args:
             angle: Angle (degrees by default) by which to rotate the section. A positive
                 angle leads to a counter-clockwise rotation.
-            rot_point: Point (``x``, ``y``) about which to rotate the section. If not
-                provided, will rotate about the "center" of the geometry's bounding box.
-                Defaults to ``"center"``.
+            rot_point: Rotation origin (``x``, ``y``), ``"center"`` for the
+                center of the entire section's bounding box (default), or
+                ``"centroid"`` for the area centroid of the entire section.
             use_radians: Boolean to indicate whether ``angle`` is in degrees or radians.
                 If True, ``angle`` is interpreted as radians. Defaults to ``False``.
 
@@ -743,29 +768,36 @@ class Geometry:
                 geom = i_section(d=203, b=133, t_f=7.8, t_w=5.8, r=8.9, n_r=8)
                 geom.rotate_section(angle=-30).plot_geometry()
         """
+        rot_point = self._transform_origin(rot_point)
         new_ctrl_point = None
 
         if self.assigned_control_point:
-            if rot_point == "center":
-                centre = box(*self.geom.bounds).centroid
-                rotate_point = centre.x, centre.y
-            else:
-                rotate_point = rot_point
-
             new_ctrl_point_geom = affinity.rotate(
                 self.assigned_control_point,
                 angle,
-                rotate_point,  # pyright: ignore [reportArgumentType]
+                rot_point,  # pyright: ignore [reportArgumentType]
                 use_radians,
             )
             new_ctrl_point = new_ctrl_point_geom.x, new_ctrl_point_geom.y
 
-        return Geometry(
+        new_geom = Geometry(
             geom=affinity.rotate(self.geom, angle, rot_point, use_radians),  # pyright: ignore [reportArgumentType]
             material=self.material,
             control_points=new_ctrl_point,
             tol=self.tol,
         )
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
+            lambda point: affinity.rotate(
+                point,
+                angle,
+                rot_point,  # pyright: ignore [reportArgumentType]
+                use_radians,
+            ),
+        )
+
+        return new_geom
 
     def mirror_section(
         self,
@@ -777,9 +809,9 @@ class Geometry:
         Args:
             axis: Axis about which to mirror the geometry, ``"x"`` or ``"y"``. Defaults
                 to ``"x"``.
-            mirror_point: Point about which to mirror the geometry (``x``, ``y``). If no
-                point is provided, mirrors the geometry about the center of the shape's
-                bounding box. Defaults to ``"center"``.
+            mirror_point: Point on the mirror axis as coordinates (``x``, ``y``),
+                ``"center"`` for the center of the entire section's bounding box
+                (default), or ``"centroid"`` for its area centroid.
 
         Returns:
             New Geometry object mirrored on ``axis`` about ``mirror_point``
@@ -799,13 +831,7 @@ class Geometry:
         """
         x_mirror = 1.0
         y_mirror = 1.0
-        m_pt: tuple[float, float] | str
-
-        if mirror_point != "center" and not isinstance(mirror_point, str):
-            x, y = mirror_point
-            m_pt = (x, y)
-        else:
-            m_pt = mirror_point
+        m_pt = self._transform_origin(mirror_point)
 
         if axis == "x":
             x_mirror = -x_mirror
@@ -828,16 +854,28 @@ class Geometry:
                 xfact=y_mirror,
                 yfact=x_mirror,
                 zfact=1.0,
-                origin=mirror_point,  # pyright: ignore [reportArgumentType]
+                origin=m_pt,  # pyright: ignore [reportArgumentType]
             )
             new_ctrl_point = new_ctrl_point_geom.x, new_ctrl_point_geom.y
 
-        return Geometry(
+        new_geom = Geometry(
             geom=mirrored_geom,
             material=self.material,
             control_points=new_ctrl_point,
             tol=self.tol,
         )
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
+            lambda point: affinity.scale(
+                point,
+                xfact=y_mirror,
+                yfact=x_mirror,
+                origin=m_pt,  # pyright: ignore [reportArgumentType]
+            ),
+        )
+
+        return new_geom
 
     def split_section(
         self,
@@ -1280,12 +1318,18 @@ class Geometry:
         """Recovery points.
 
         Returns four stress recovery points for the section geometry. If the Geometry
-        instance was created by a NASTRAN geometry function,
-        e.g. :func:`~sectionproperties.pre.nastran_sections.nastran_bar()`, then the
-        recovery points will be pre-set on the Geometry instance.
+        instance was created by a NASTRAN geometry function, e.g.
+        :func:`~sectionproperties.pre.library.nastran_sections.nastran_bar()`, then the
+        recovery points will be pre-set on the Geometry instance, in the order C, D, E
+        and F.
+
+        The recovery points are in the coordinates of the geometry, and are transformed
+        with it whenever it is shifted, aligned, rotated or mirrored. A point that is
+        exactly on a vertex stays on that vertex. The points are not kept by operations
+        that change the shape of the geometry.
 
         Returns:
-            Stress recovery poiints.
+            Stress recovery points.
         """
         return self._recovery_points
 
@@ -1297,18 +1341,9 @@ class Geometry:
         """Sets the recovery points.
 
         Args:
-            new_points: Recovering points to set
+            new_points: Recovery points to set
         """
         self._recovery_points = new_points
-
-    @recovery_points.getter
-    def recovery_points(self) -> list[tuple[float, float]] | list[Point]:
-        """Returns the recovery points.
-
-        Returns:
-            Recovery points
-        """
-        return self._recovery_points
 
     def __or__(
         self,
@@ -1672,6 +1707,7 @@ class CompoundGeometry(Geometry):
         self.facets = []
         self.holes = []
         self.material = None
+        self._recovery_points: list[tuple[float, float]] | list[Point] = []
         self.compile_geometry()
         self.tol = 12
         self.mesh: dict[str, Any] | None = None
@@ -2055,7 +2091,14 @@ class CompoundGeometry(Geometry):
             for geom in self.geoms
         ]
 
-        return CompoundGeometry(geoms=geoms_acc)
+        new_geom = CompoundGeometry(geoms=geoms_acc)
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
+            lambda point: affinity.translate(point, x_offset, y_offset),
+        )
+
+        return new_geom
 
     def rotate_section(
         self,
@@ -2072,9 +2115,9 @@ class CompoundGeometry(Geometry):
         Args:
             angle: Angle (degrees by default) by which to rotate the section. A
                 positive angle leads to a counter-clockwise rotation.
-            rot_point: Point (``x``, ``y``) about which to rotate the section. If not
-                provided, will rotate about the center of the compound geometry's
-                bounding box. Defaults to ``"center"``.
+            rot_point: Rotation origin (``x``, ``y``), ``"center"`` for the
+                center of the entire section's bounding box (default), or
+                ``"centroid"`` for the area centroid of the entire section.
             use_radians: Boolean to indicate whether ``angle`` is in degrees or radians.
                 If True, ``angle`` is interpreted as radians. Defaults to ``False``.
 
@@ -2098,18 +2141,25 @@ class CompoundGeometry(Geometry):
                 )
                 compound.rotate_section(angle=-30).plot_geometry()
         """
-        if rot_point == "center":
-            centre = box(*MultiPolygon(self.geom).bounds).centroid
-            rp = centre.x, centre.y
-        else:
-            rp = rot_point
-
+        rp = self._transform_origin(rot_point)
         geoms_acc = [
             geom.rotate_section(angle=angle, rot_point=rp, use_radians=use_radians)
             for geom in self.geoms
         ]
 
-        return CompoundGeometry(geoms=geoms_acc)
+        new_geom = CompoundGeometry(geoms=geoms_acc)
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
+            lambda point: affinity.rotate(
+                point,
+                angle,
+                rp,  # pyright: ignore [reportArgumentType]
+                use_radians,
+            ),
+        )
+
+        return new_geom
 
     def mirror_section(
         self,
@@ -2121,9 +2171,9 @@ class CompoundGeometry(Geometry):
         Args:
             axis: Axis about which to mirror the geometry, ``"x"`` or ``"y"``. Defaults
                 to ``"x"``.
-            mirror_point: Point about which to mirror the geometry (``x``, ``y``). If no
-                point is provided, mirrors the geometry about the center of the shape's
-                bounding box. Defaults to ``"center"``.
+            mirror_point: Point on the mirror axis as coordinates (``x``, ``y``),
+                ``"center"`` for the center of the entire section's bounding box
+                (default), or ``"centroid"`` for its area centroid.
 
         Returns:
             CompoundGeometry object mirrored on ``axis`` about ``mirror_point``
@@ -2146,12 +2196,25 @@ class CompoundGeometry(Geometry):
                 )
                 compound.mirror_section(axis="y", mirror_point=(0,0)).plot_geometry()
         """
+        mirror_point = self._transform_origin(mirror_point)
         geoms_acc = [
             geom.mirror_section(axis=axis, mirror_point=mirror_point)
             for geom in self.geoms
         ]
 
-        return CompoundGeometry(geoms=geoms_acc)
+        new_geom = CompoundGeometry(geoms=geoms_acc)
+        new_geom.recovery_points = _transform_recovery_points(
+            self,
+            new_geom,
+            lambda point: affinity.scale(
+                point,
+                xfact=-1.0 if axis == "y" else 1.0,
+                yfact=-1.0 if axis == "x" else 1.0,
+                origin=mirror_point,  # pyright: ignore [reportArgumentType]
+            ),
+        )
+
+        return new_geom
 
     def align_center(
         self,
@@ -2397,7 +2460,8 @@ class CompoundGeometry(Geometry):
         """Creates geometry data from shapely data.
 
         Converts the ``shapely.Polygon`` objects stored in ``self.geoms`` into lists of
-        points, facets, control_points, and hole points.
+        points, facets, control_points, and hole points. Each bounded void gets one
+        hole point, even when it surrounds another material region.
         """
         self.points: list[tuple[float, float]] = []
         self.facets: list[tuple[int, int]] = []
@@ -2434,27 +2498,21 @@ class CompoundGeometry(Geometry):
             for control_point in geom.control_points:
                 self.control_points.append(control_point)
 
-        # Determine if new holes have been created or if existing
-        # holes have been destroyed (or "filled in").
-        resultant_holes: list[tuple[float, float]] = []
-        unionized_poly = unary_union([geom.geom for geom in self.geoms])
-        buffer_amount = unionized_poly.area * SCALE_CONSTANT
-        unionized_poly = unionized_poly.buffer(buffer_amount)
+        # Rebuild closed faces from the combined boundary. This also finds
+        # voids enclosed by components that meet only at vertices.
+        solid = unary_union([geom.geom for geom in self.geoms])
+        if solid.is_empty:
+            return
 
-        if isinstance(unionized_poly, MultiPolygon):
-            for poly in unionized_poly.geoms:
-                for interior in poly.interiors:
-                    rp: Point = Polygon(interior).representative_point()
-                    coords = rp.coords[0]
-                    resultant_holes.append(coords)  # pyright: ignore [reportArgumentType]
-
-        elif isinstance(unionized_poly, Polygon):  # pyright: ignore [reportUnnecessaryIsInstance]
-            if Geometry(unionized_poly).holes:
-                resultant_holes = Geometry(geom=unionized_poly).holes
-            else:  # Holes have been destroyed through operations
-                resultant_holes = []
-
-        self.holes = resultant_holes
+        # Split the linework at contacts before identifying bounded faces.
+        edges = unary_union(solid.boundary)
+        for face in polygonize(edges):
+            point = face.representative_point()
+            if not face.contains(point):
+                msg = "Cannot locate an interior point for a cross-section face."
+                raise ValueError(msg)
+            if solid.disjoint(point):
+                self.holes.append((float(point.x), float(point.y)))
 
     def calculate_perimeter(self) -> float:
         """Returns the length of the exterior perimeter of the CompoundGeometry.
@@ -2742,6 +2800,43 @@ def round_polygon_vertices(
         return Polygon()
 
     return Polygon(rounded_exterior, rounded_interiors)
+
+
+def _transform_recovery_points(
+    geom: Geometry,
+    new_geom: Geometry,
+    transform: Callable[[Point], Point],
+) -> list[tuple[float, float]]:
+    """Returns the recovery points of a geometry after a transformation.
+
+    The vertices of the transformed geometry are rounded. A recovery point that is
+    exactly on a vertex therefore follows that vertex, so that it doesn't end up just
+    outside the section. All other points are transformed without rounding.
+
+    Args:
+        geom: Original geometry, with the recovery points
+        new_geom: Transformed geometry, with its vertices in the same order
+        transform: Function that returns the transformed point
+
+    Returns:
+        List of the coordinates of the transformed recovery points
+    """
+    vertices = get_coordinates(geom.geom)
+    new_vertices = get_coordinates(new_geom.geom)
+    new_points: list[tuple[float, float]] = []
+
+    for point in geom.recovery_points:
+        pt = Point(point)
+        matches = np.flatnonzero((vertices == (pt.x, pt.y)).all(axis=1))
+
+        if len(matches) > 0 and len(vertices) == len(new_vertices):
+            x, y = new_vertices[matches[0]]
+            new_points.append((float(x), float(y)))
+        else:
+            new_pt = transform(pt)
+            new_points.append((new_pt.x, new_pt.y))
+
+    return new_points
 
 
 def check_geometry_overlaps(

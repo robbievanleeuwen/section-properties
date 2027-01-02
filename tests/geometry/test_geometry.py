@@ -490,6 +490,120 @@ def test_geometry_from_dxf():
     assert sp_geom.Geometry.from_dxf(section_holes_dxf).geom.wkt == poly
 
 
+def _write_dxf(path: Path, regions: list[list[tuple[float, float]]]) -> Path:
+    """Write a DXF file with one closed polyline per region.
+
+    :param path: where to write the file
+    :param regions: the vertices of each region, in order
+
+    :return: the path written
+    """
+    lines = [
+        "0",
+        "SECTION",
+        "2",
+        "HEADER",
+        "9",
+        "$ACADVER",
+        "1",
+        "AC1015",
+        "0",
+        "ENDSEC",
+        "0",
+        "SECTION",
+        "2",
+        "ENTITIES",
+    ]
+    for vertices in regions:
+        lines += [
+            "0",
+            "LWPOLYLINE",
+            "100",
+            "AcDbEntity",
+            "8",
+            "0",
+            "100",
+            "AcDbPolyline",
+            "90",
+            str(len(vertices)),
+            "70",
+            "1",
+        ]
+        for x, y in vertices:
+            lines += ["10", repr(float(x)), "20", repr(float(y))]
+    lines += ["0", "ENDSEC", "0", "EOF", ""]
+    path.write_text("\n".join(lines))
+    return path
+
+
+_SQUARE = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]
+_HOLE = [(2.0, 2.0), (4.0, 2.0), (4.0, 4.0), (2.0, 4.0)]
+_SECOND_SQUARE = [(20.0, 0.0), (30.0, 0.0), (30.0, 10.0), (20.0, 10.0)]
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+def test_geometry_from_dxf_multiple_regions(tmp_path, load_dxf):
+    """Both entry points load a multi-region DXF as one CompoundGeometry."""
+    dxf = _write_dxf(tmp_path / "two_regions.dxf", [_SQUARE, _HOLE, _SECOND_SQUARE])
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.CompoundGeometry)
+    assert len(geometry.geoms) == 2
+    assert [geom.calculate_area() for geom in geometry.geoms] == [96.0, 100.0]
+    # the hole stays where it was drawn, in the region that contains it
+    assert geometry.geoms[0].holes == [(3.0, 3.0)]
+    assert geometry.geoms[1].holes == []
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+def test_geometry_from_dxf_single_region_returns_geometry(tmp_path, load_dxf):
+    """A single-region DXF still returns a Geometry, so a material applies."""
+    dxf = _write_dxf(tmp_path / "one_region.dxf", [_SQUARE, _HOLE])
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.Geometry)
+    assert not isinstance(geometry, sp_geom.CompoundGeometry)
+    assert geometry.calculate_area() == 96.0
+
+    # a material set on the result has to reach the analysis
+    geometry.material = Material(
+        name="test",
+        elastic_modulus=2,
+        poissons_ratio=0.3,
+        yield_strength=1,
+        density=1e-6,
+        color="grey",
+    )
+    geometry.create_mesh([1.0])
+    section = Section(geometry)
+    section.calculate_geometric_properties()
+    assert section.get_ea() == pytest.approx(96.0 * 2)
+
+
+@pytest.mark.parametrize(
+    "load_dxf",
+    [sp_geom.Geometry.from_dxf, sp_geom.CompoundGeometry.from_dxf],
+)
+def test_geometry_from_dxf_touching_regions(tmp_path, load_dxf):
+    """Two regions that share an edge stay two regions."""
+    right = [(10.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 10.0)]
+    dxf = _write_dxf(tmp_path / "touching.dxf", [_SQUARE, right])
+
+    geometry = load_dxf(dxf)
+
+    assert isinstance(geometry, sp_geom.CompoundGeometry)
+    assert len(geometry.geoms) == 2
+    assert sum(geom.calculate_area() for geom in geometry.geoms) == pytest.approx(200.0)
+
+
 @pytest.mark.skipif(sys.version_info >= (3, 14), reason="Rhino not support for 3.14")
 def test_geometry_from_3dm_file_simple():
     """Tests loading geometry from a simple .3dm file."""
@@ -788,6 +902,18 @@ def test_rotate_control_point():
     check.almost_equal(geom.control_points[0][1], 0.75)
 
 
+@pytest.mark.parametrize(
+    ("origin", "x", "y"), [("center", 5, 2.5), ("centroid", 3, 1.5)]
+)
+def test_transform_assigned_control_point(origin, x, y):
+    """The triangle's bounding box center and centroid are distinct."""
+    geom = Geometry(Polygon([(0, 0), (6, 0), (0, 3)]), control_points=(1, 0.5))
+
+    assert geom.rotate_section(180, origin).control_points[0] == pytest.approx((x, y))
+    assert geom.mirror_section("x", origin).control_points[0] == pytest.approx((1, y))
+    assert geom.mirror_section("y", origin).control_points[0] == pytest.approx((x, 0.5))
+
+
 def test_split_section(unit_square):
     """Tests the split_section() method."""
     point_i = (0.5, 0.5)
@@ -921,6 +1047,12 @@ def test_compound_rotate(unit_square_compound):
     )
 
 
+def test_mirror_list_origin():
+    """Preserve list origins for reflections."""
+    geom = Geometry(box(0, 0, 4, 1))
+    assert geom.mirror_section("y", [0, 0]).geom.equals(box(-4, 0, 0, 1))
+
+
 def test_compound_mirror(unit_square_compound):
     """Tests the mirror method for CompoundGeometry."""
     geom = unit_square_compound
@@ -929,6 +1061,24 @@ def test_compound_mirror(unit_square_compound):
     assert geom_mir.geoms[0].geom.equals(
         Polygon([(0, 0), (-0.5, 0), (-0.5, 1), (0, 1)]),
     )
+
+
+@pytest.mark.parametrize(
+    ("origin", "point"), [("center", (2, 1.5)), ("centroid", (1.5, 1))]
+)
+def test_compound_transform_origin(origin, point):
+    """Both regions of the L section must move about the same point."""
+    plate = Geometry(box(0, 0, 4, 1), control_points=(3, 0.25))
+    section = plate + Geometry(box(0, 1, 1, 3))
+
+    for actual, expected in [
+        (section.rotate_section(180, origin), section.rotate_section(180, point)),
+        (section.mirror_section("x", origin), section.mirror_section("x", point)),
+        (section.mirror_section("y", origin), section.mirror_section("y", point)),
+    ]:
+        for region, target in zip(actual.geoms, expected.geoms, strict=True):
+            assert region.geom.equals(target.geom)
+        assert actual.geoms[0].control_points == expected.geoms[0].control_points
 
 
 def test_compound_align_center(unit_square_compound):
@@ -950,3 +1100,85 @@ def test_compound_align_center(unit_square_compound):
 
     with pytest.raises(ValueError, match="align_to must be either a Geometry object"):
         geom_shift = geom.align_center(1.5)
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "area"),
+    [(10, 10, 1700), (20, 22.5, 2050)],
+)
+def test_compound_insert(width, height, area):
+    """Check the material locations even when the bar and gap have equal areas."""
+    frame_mat = Material("frame", 20, 0.2, 1, 1, "b")
+    bar_mat = Material("bar", 3, 0.2, 1, 1, "r")
+    opening = box(-15, -15, 15, 15)
+    frame = Geometry(box(-25, -25, 25, 25) - opening, material=frame_mat)
+    bar = Geometry(box(-width / 2, -height / 2, width / 2, height / 2), bar_mat)
+
+    for geom in (frame + bar, bar + frame):
+        (seed,) = geom.holes
+        assert (opening - bar.geom).contains(Point(seed))
+        sec = Section(geom.create_mesh(mesh_sizes=[20]))
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(area)
+        for region in (frame, bar):
+            triangles = [
+                Polygon(el.coords[:, :3].T)
+                for el in sec.elements
+                if el.material == region.material
+            ]
+            assert sum(p.area for p in triangles) == pytest.approx(region.geom.area)
+            assert all(region.geom.covers(p) for p in triangles)
+
+
+@pytest.mark.parametrize("diameters", [(100, 60), (100, 60, 30)])
+def test_compound_nested_tubes(diameters):
+    """Each annulus and the innermost bore must be empty in either order."""
+    tubes = [steel_sections.circular_hollow_section(d, 5, 32) for d in diameters]
+    voids = [Polygon(t.geom.interiors[0]) for t in tubes]
+    for i, inner in enumerate(tubes[1:]):
+        voids[i] = voids[i] - Polygon(inner.geom.exterior)
+
+    for regions in (tubes, tubes[::-1]):
+        geom = CompoundGeometry(regions)
+        assert len(geom.holes) == len(voids)
+        for void in voids:
+            assert sum(void.contains(Point(p)) for p in geom.holes) == 1
+
+        sec = Section(geom.create_mesh(mesh_sizes=[20]))
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(sum(t.geom.area for t in tubes))
+
+
+def test_compound_divided_opening():
+    """A divider creates two voids, each with its own solid island."""
+    opening = box(1, 1, 9, 9)
+    frame = Geometry(box(0, 0, 10, 10) - opening)
+    divider = Geometry(box(4, 1, 6, 9))
+    left = Geometry(box(2, 4, 3, 6))
+    right = Geometry(box(7, 4, 8, 6))
+    geom = frame + divider + left + right
+    assert len(geom.holes) == 2
+    sec = Section(geom.create_mesh(mesh_sizes=[1]))
+    sec.calculate_geometric_properties()
+    assert sec.get_area() == pytest.approx(36 + 16 + 2 + 2)
+
+
+@pytest.mark.parametrize("scale", [1.0, 1000.0])
+def test_narrow_clearance(scale):
+    """Changing length units must preserve the gap around a close-fitting insert."""
+    frame = Geometry(
+        Polygon(
+            box(0, 0, 50 * scale, 50 * scale).exterior,
+            [box(10 * scale, 10 * scale, 40 * scale, 40 * scale).exterior],
+        )
+    )
+    lo, hi = 10.001 * scale, 39.999 * scale
+    insert = Geometry(box(lo, lo, hi, hi))
+    for geom in (frame + insert, insert + frame):
+        assert len(geom.holes) == 1
+        gap = Polygon(frame.geom.interiors[0]) - insert.geom
+        assert gap.contains(Point(geom.holes[0]))
+        geom.create_mesh(mesh_sizes=[0], coarse=True)
+        sec = Section(geom)
+        sec.calculate_geometric_properties()
+        assert sec.get_area() == pytest.approx(2499.880004 * scale**2, rel=1e-10)
