@@ -2710,7 +2710,7 @@ wheels = [
 
 [[package]]
 name = "sectionproperties"
-version = "3.10.2"
+version = "3.11.0"
 source = { editable = "." }
 dependencies = [
     { name = "cytriangle" },

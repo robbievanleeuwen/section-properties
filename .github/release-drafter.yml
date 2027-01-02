@@ -51,9 +51,19 @@ version-resolver:
   default: patch
 
 # Custom text at start of release
-header: >
+header: |
 
-  This patch re-enables support for `cytriangle` v3.
+  Use `Section.get_gj()` after a frame or warping analysis to obtain torsional rigidity directly for sections with material properties. If Poisson’s ratios differ, replace estimates based on effective moduli with `get_gj()` and recheck torsional shear stresses. Both now use each material’s shear modulus. `get_ej()` keeps its elastic modulus weighting.
+
+  The direct warping solver can be substantially faster with SciPy. In one single-threaded comparison on the same 49,623-element mesh, a warping analysis took 17 seconds, down from 137 seconds. The gain depends on the mesh and solver. Warping analysis still requires a connected mesh.
+
+  **When upgrading**
+
+  - Recheck stresses and first yield moments if separate regions use distinct but equal `Material` objects.
+  - Check Super T web thickness and soffit geometry, reinforcement layouts and meshes with regions inside holes. Some invalid dimensions now raise `ValueError`.
+  - Compound rotations and reflections now use a common origin. Nastran recovery points use the section’s coordinates and move with it. Check for workarounds that would apply the same correction twice.
+
+  Thanks to everyone who reported problems, checked calculations and contributed fixes.
 
 template: |
 
