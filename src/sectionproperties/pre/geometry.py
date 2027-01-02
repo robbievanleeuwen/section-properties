@@ -2478,6 +2478,18 @@ class CompoundGeometry(Geometry):
             return CompoundGeometry(geoms=geoms_acc)
 
         # Positive offset with where="exterior" or where="all"
+        if len(self.geoms) == 1:
+            offset_geom = self.geoms[0].offset_perimeter(
+                amount=amount,
+                where=where,
+                resolution=resolution,
+            )
+
+            if isinstance(offset_geom, CompoundGeometry):
+                return offset_geom
+
+            return CompoundGeometry(geoms=[offset_geom])
+
         # The algorithm used in the compound_dilation function cannot
         # currently handle re-entrant corners between different
         # geometries (a re-entrant corner in a single geometry is fine).

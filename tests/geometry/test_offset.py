@@ -11,7 +11,11 @@ from shapely.ops import unary_union
 import sectionproperties.pre.library.primitive_sections as sections
 import sectionproperties.pre.library.steel_sections as steel_sections
 from sectionproperties.analysis.section import Section
-from sectionproperties.pre.geometry import Geometry, check_geometry_overlaps
+from sectionproperties.pre.geometry import (
+    CompoundGeometry,
+    Geometry,
+    check_geometry_overlaps,
+)
 from sectionproperties.pre.pre import Material
 
 r_tol = 1e-3
@@ -393,17 +397,21 @@ def test_compound_offset_single_remaining_region():
     eroded_box = (box + cap).offset_perimeter(amount=-4, where="exterior")
     assert len(eroded_box.geoms) == 1
 
-    for where in ("exterior", "all"):
-        res = eroded_box.offset_perimeter(amount=1, where=where)
-        expected = eroded_box.geoms[0].offset_perimeter(amount=1, where=where)
-        assert len(res.geoms) == 1
-        assert res.geoms[0].material == mat_main
-        check.almost_equal(res.calculate_area(), expected.calculate_area(), rel=r_tol)
+    for amount in (1, 2):
+        for where in ("exterior", "all"):
+            res = eroded_box.offset_perimeter(amount=amount, where=where)
+            expected = eroded_box.geoms[0].offset_perimeter(amount=amount, where=where)
+            assert isinstance(res, CompoundGeometry)
+            assert len(res.geoms) == 1
+            assert res.geoms[0].material == mat_main
+            check.almost_equal(
+                res.calculate_area(), expected.calculate_area(), rel=r_tol
+            )
 
-        res.create_mesh(mesh_sizes=[0])
-        sec = Section(geometry=res)
-        sec.calculate_geometric_properties()
-        check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
+            res.create_mesh(mesh_sizes=[0])
+            sec = Section(geometry=res)
+            sec.calculate_geometric_properties()
+            check.almost_equal(sec.get_area(), expected.calculate_area(), rel=r_tol)
 
 
 def draw_radius(r: float, n: int) -> Geometry:
