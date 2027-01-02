@@ -56,7 +56,10 @@ A warping analysis calculates the torsion and shear properties of the section.
 ..  warning:: There must be connectivity between all elements of the mesh to perform a
   valid warping analysis. This is a limitation of the elastic theory that this
   implementation is based on, as there is no way to quantify the transfer of shear and
-  warping between two unconnected regions.
+  warping between two unconnected regions. Warping and frame analyses raise an error if
+  the mesh contains disconnected regions. Regions must share part of an edge, touching
+  at a point is not enough. Check for gaps between adjoining regions or analyse
+  independent members separately.
 
 ..  automethod:: sectionproperties.analysis.section.Section.calculate_warping_properties
     :noindex:

@@ -19,6 +19,8 @@ from rich.console import Console
 from rich.live import Live
 from rich.panel import Panel
 from rich.table import Table
+from scipy.sparse import coo_matrix, csc_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import LinearOperator, spilu
 from shapely import Point, Polygon
 from shapely.strtree import STRtree
@@ -37,7 +39,6 @@ if TYPE_CHECKING:
 
     import matplotlib.axes
     from rich.progress import Progress, TaskID
-    from scipy.sparse import csc_matrix
 
 
 class Section:
@@ -385,6 +386,25 @@ class Section:
         self.section_props.gj = None
         self.section_props.omega_g = None
 
+    def _check_connectivity(self) -> None:
+        """Raise an error if the mesh contains disconnected regions."""
+        # elements that share an edge share its mid-side node
+        mid_nodes = self.mesh_elements[:, 3:]
+        row, col = mid_nodes[:, :2].ravel(), mid_nodes[:, 1:].ravel()
+        n = self.num_nodes
+        graph = csc_matrix(
+            coo_matrix((np.ones(len(row)), (row, col)), shape=(n, n), dtype=float),
+            dtype=float,
+        )
+        _, region = connected_components(csgraph=graph, directed=False)
+
+        if len(np.unique(region[mid_nodes])) > 1:
+            msg = "The mesh contains disconnected regions. Check for gaps between "
+            msg += "adjoining regions or analyse independent members separately. Use "
+            msg += "calculate_geometric_properties() if only geometric properties are "
+            msg += "required."
+            raise ValueError(msg)
+
     def _calculate_gj(
         self,
         warping_section: Section,
@@ -460,6 +480,7 @@ class Section:
         Raises:
             RuntimeError: If the geometric properties have not been calculated prior to
                 calling this method
+            ValueError: If the mesh contains disconnected regions
 
         Note:
             If materials are specified, the values calculated for the torsion constant,
@@ -491,19 +512,8 @@ class Section:
             err = "Calculate geometric properties before performing a warping analysis."
             raise RuntimeError(err)
 
+        self._check_connectivity()
         self._reset_torsion()
-
-        # check if any geometry are disjoint
-        if isinstance(self.geometry, sp_geom.CompoundGeometry):
-            polygons = [sec_geom.geom for sec_geom in self.geometry.geoms]
-            disjoint_regions = sp_geom.check_geometry_disjoint(lop=polygons)
-            if disjoint_regions:
-                msg = "\nThe section geometry contains disjoint regions which is "
-                msg += "invalid for warping analysis.\n Please revise your geometry to "
-                msg += "ensure there is connectivity between all regions.\n Please see "
-                msg += "https://sectionproperties.rtfd.io/en/stable/user_guide/"
-                msg += "analysis.html#warping-analysis for more information."
-                warnings.warn(msg, stacklevel=1)
 
         warping_section = self._centred_section()
 
@@ -990,6 +1000,9 @@ class Section:
             Cross-section properties to be used for a frame analysis (``area``, ``ixx``,
             ``iyy``, ``ixy``, ``j``, ``phi``)
 
+        Raises:
+            ValueError: If the mesh contains disconnected regions
+
         Note:
             If materials are specified, the values calculated for the moments of area
             and the torsion constant are elastic modulus weighted. Use
@@ -1006,6 +1019,7 @@ class Section:
           - Torsion constant
           - Principal axis angle
         """
+        self._check_connectivity()
 
         def calculate_geom(progress: Progress | None = None) -> None:
             # initialise geometric properties
